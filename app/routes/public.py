@@ -14,6 +14,17 @@ solutions_router = APIRouter(prefix="/public/solutions", tags=["public"])
 _VALID_ID = re.compile(r'^[a-zA-Z0-9_-]+$')
 
 
+def answer_note_from(question: dict):
+    """Dispute / no-key info from extra.solution_meta (written by the solution-generation job). None when there is nothing to show."""
+    meta = (question.get("extra") or {}).get("solution_meta") or {}
+    dispute = meta.get("dispute")
+    if dispute and not dispute.get("resolved"):
+        return {"kind": "dispute", "answer_key": question.get("answer") or dispute.get("key"), "model_answer": dispute.get("model_answer")}
+    if meta.get("no_key") and meta.get("model_answer"):
+        return {"kind": "no_key", "answer_key": None, "model_answer": meta.get("model_answer")}
+    return None
+
+
 @router.get("/{question_id}", response_model=APIResponse[PublicQuestion])
 @limiter.limit("500/minute")
 async def get_question_public(request: Request, question_id: str):
@@ -74,4 +85,4 @@ async def get_solution_public(request: Request, solution_id: str):
     if not solution_text:
         return JSONResponse(status_code=404, content={"error": "Solution not found"})
 
-    return {"data": {"solution": solution_text}, "message": "Success"}
+    return {"data": {"solution": solution_text, "answer_note": answer_note_from(question)}, "message": "Success"}
