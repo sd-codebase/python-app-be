@@ -23,7 +23,6 @@ from app.utils.pyq_scoring import score_attempt
 from app.utils.rate_limiter import limiter
 
 router = APIRouter(prefix="/pyq", tags=["pyq"])
-public_router = APIRouter(prefix="/public/pyq-questions", tags=["public"])
 
 _VALID_ID = re.compile(r'^[a-zA-Z0-9_-]+$')
 
@@ -407,32 +406,3 @@ async def discard_attempt(attempt_id: str, current_user: dict = Depends(get_curr
         raise HTTPException(status_code=400, detail="Only an unfinished attempt can be discarded")
     await db.pyq_attempts.delete_one({"id": attempt_id, "user_id": current_user["id"], "status": "in_progress"})
     return {"data": None, "message": "Attempt discarded"}
-
-
-# ---------- public question (for the web view that renders a question) ----------
-
-@public_router.get("/{question_id}", response_model=APIResponse[Dict[str, Any]])
-@limiter.limit("500/minute")
-async def get_pyq_question_public(request: Request, question_id: str):
-    """One PYQ question for rendering. No key and no solution. Images use the question's own resources_directory."""
-    if not _VALID_ID.match(question_id):
-        raise HTTPException(status_code=400, detail="Invalid question ID")
-    db = get_database()
-    q = await db.pyq_questions.find_one({"id": question_id}, {"_id": 0})
-    if not q:
-        raise HTTPException(status_code=404, detail="Question not found")
-    paper = await db.pyq_papers.find_one({"id": q["paper_id"], "status": "published"}, {"_id": 1})
-    if not paper:
-        raise HTTPException(status_code=404, detail="Question not found")
-
-    paragraph = None
-    if q.get("paragraph_id"):
-        doc = await db.pyq_paragraphs.find_one({"id": q["paragraph_id"]}, {"_id": 0})
-        if doc and doc.get("content"):
-            paragraph = {"id": doc["id"], "content": doc["content"], "content_en": doc.get("content_en")}
-
-    data = student_question(q)
-    data["id"] = data.pop("question_id")
-    data["options"] = q.get("options") or {}
-    data["paragraph"] = paragraph
-    return {"data": data, "message": "Question retrieved successfully"}

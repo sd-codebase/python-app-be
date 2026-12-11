@@ -10,6 +10,7 @@ from app.utils.rate_limiter import limiter
 
 router = APIRouter(prefix="/public/questions", tags=["public"])
 solutions_router = APIRouter(prefix="/public/solutions", tags=["public"])
+render_router = APIRouter(prefix="/public/render", tags=["public"])
 
 _VALID_ID = re.compile(r'^[a-zA-Z0-9_-]+$')
 
@@ -86,3 +87,102 @@ async def get_solution_public(request: Request, solution_id: str):
         return JSONResponse(status_code=404, content={"error": "Solution not found"})
 
     return {"data": {"solution": solution_text, "answer_note": answer_note_from(question)}, "message": "Success"}
+
+
+# ---------- one call for the question renderer ----------
+
+RENDER_KINDS = ("test", "dpp", "pyq")
+
+
+async def _bank_question_for_render(db, question_id: str, with_solution: bool) -> dict:
+    """A question-bank question (normal tests and daily practice both use the bank)."""
+    question = await db.questions.find_one({"id": question_id})
+    if not question:
+        raise HTTPException(status_code=404, detail="Question not found")
+
+    resources_directory = None
+    if question.get("topic_id"):
+        topic = await db.topics.find_one({"id": question["topic_id"]})
+        if topic:
+            resources_directory = topic.get("resources_directory")
+
+    paragraph = None
+    if question.get("paragraph_id"):
+        doc = await db.paragraphs.find_one({"id": question["paragraph_id"]})
+        if doc and doc.get("content"):
+            paragraph = {"id": doc["id"], "content": doc["content"]}
+
+    data = {
+        "id": question["id"],
+        "question": question["question"],
+        "options": question.get("options") or {},
+        "has_integer_answer": question.get("has_integer_answer") or False,
+        "resources_directory": resources_directory,
+        "level": question.get("level") or 0,
+        "pyo": question.get("pyo"),
+        "type": question.get("type"),
+        "paragraph": paragraph,
+        "is_scored": True,
+    }
+    if with_solution:
+        solutions = question.get("solutions") or []
+        data["solution"] = solutions[0] if solutions else None
+        data["answer_note"] = answer_note_from(question)
+    return data
+
+
+async def _pyq_question_for_render(db, question_id: str, with_solution: bool) -> dict:
+    """A previous-year paper question. Images come from the question's own resources_directory."""
+    q = await db.pyq_questions.find_one({"id": question_id}, {"_id": 0})
+    if not q:
+        raise HTTPException(status_code=404, detail="Question not found")
+    paper = await db.pyq_papers.find_one({"id": q["paper_id"], "status": "published"}, {"_id": 1})
+    if not paper:
+        raise HTTPException(status_code=404, detail="Question not found")
+
+    paragraph = None
+    if q.get("paragraph_id"):
+        doc = await db.pyq_paragraphs.find_one({"id": q["paragraph_id"]}, {"_id": 0})
+        if doc and doc.get("content"):
+            paragraph = {"id": doc["id"], "content": doc["content"]}
+
+    data = {
+        "id": q["id"],
+        "question": q.get("question") or "",
+        "options": q.get("options") or {},
+        "has_integer_answer": bool(q.get("has_integer_answer")),
+        "resources_directory": q.get("resources_directory"),
+        "level": 0,
+        "pyo": None,
+        "type": q.get("type"),
+        "paragraph": paragraph,
+        "is_scored": bool(q.get("is_scored", True)),
+    }
+    if with_solution:
+        solutions = q.get("solutions") or []
+        data["solution"] = solutions[0] if solutions else None
+        data["answer_note"] = answer_note_from(q)
+    return data
+
+
+@render_router.get("/{kind}/{question_id}", response_model=APIResponse[dict])
+@limiter.limit("500/minute")
+async def render_question(request: Request, kind: str, question_id: str, solution: str = "no"):
+    """
+    The single call the question renderer makes. `kind` says where the question lives:
+    test (normal tests), dpp (daily practice) or pyq (previous-year papers); the backend picks
+    the collection. solution=yes (review screens) adds the solution and any answer note;
+    solution=no (quiz screens) returns the question and options only. Never returns the answer key.
+    """
+    if kind not in RENDER_KINDS:
+        return JSONResponse(status_code=400, content={"error": "Invalid kind"})
+    if not _VALID_ID.match(question_id):
+        return JSONResponse(status_code=400, content={"error": "Invalid question ID"})
+
+    db = get_database()
+    with_solution = solution.lower() == "yes"
+    if kind == "pyq":
+        data = await _pyq_question_for_render(db, question_id, with_solution)
+    else:
+        data = await _bank_question_for_render(db, question_id, with_solution)
+    return {"data": data, "message": "Question retrieved successfully"}
