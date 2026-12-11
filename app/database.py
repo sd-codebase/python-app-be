@@ -61,6 +61,11 @@ async def connect_to_mongo():
     await db.pyq_attempts.create_index([("user_id", 1), ("paper_id", 1), ("attempt_no", 1)], unique=True)
     await db.pyq_attempts.create_index([("user_id", 1), ("started_at", -1)])
 
+    # DPP attempts (one per user, date and subject set)
+    await db.dpp_attempts.create_index("id", unique=True)
+    await db.dpp_attempts.create_index([("user_id", 1), ("date", 1), ("subject_key", 1)], unique=True)
+    await db.dpp_attempts.create_index([("user_id", 1), ("status", 1), ("date", 1)])
+
     # Global notifications
     await db.global_notifications.create_index("id", unique=True)
     await db.global_notifications.create_index("api_version")

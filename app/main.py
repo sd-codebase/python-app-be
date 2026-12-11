@@ -25,6 +25,7 @@ from app.routes import (
     public_solutions_router,
     pyq_router,
     public_pyq_router,
+    dpp_router,
     exam_configs_router,
     global_notifications_router,
     activity_logs_router,
@@ -94,6 +95,8 @@ app.include_router(test_attempts_router, prefix="/api")
 # Previous-year papers (own collections, own attempts)
 app.include_router(pyq_router, prefix="/api")
 app.include_router(public_pyq_router, prefix="/api")
+# Daily practice (today's sets, own attempts and streak)
+app.include_router(dpp_router, prefix="/api")
 # Exam Configurations (admin manages exam data for rank prediction)
 app.include_router(exam_configs_router, prefix="/api")
 app.include_router(global_notifications_router, prefix="/api")
