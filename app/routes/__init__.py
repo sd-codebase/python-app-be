@@ -17,6 +17,7 @@ from app.routes.exam_configs import router as exam_configs_router
 from app.routes.global_notifications import router as global_notifications_router
 from app.routes.activity_logs import router as activity_logs_router, admin_router as admin_activity_logs_router
 from app.routes.question_reports import router as question_reports_router, admin_router as admin_question_reports_router
+from app.routes.support_tickets import router as support_router, admin_router as admin_support_router
 
 __all__ = [
     "courses_router",
@@ -42,4 +43,6 @@ __all__ = [
     "admin_activity_logs_router",
     "question_reports_router",
     "admin_question_reports_router",
+    "support_router",
+    "admin_support_router",
 ]
