@@ -23,6 +23,8 @@ from app.routes import (
     test_attempts_router,
     public_router,
     public_solutions_router,
+    pyq_router,
+    public_pyq_router,
     exam_configs_router,
     global_notifications_router,
     activity_logs_router,
@@ -89,6 +91,9 @@ app.include_router(admin_predefined_tests_router, prefix="/api")
 app.include_router(predefined_tests_router, prefix="/api")
 # Unified Test Attempts (submit any test, view history)
 app.include_router(test_attempts_router, prefix="/api")
+# Previous-year papers (own collections, own attempts)
+app.include_router(pyq_router, prefix="/api")
+app.include_router(public_pyq_router, prefix="/api")
 # Exam Configurations (admin manages exam data for rank prediction)
 app.include_router(exam_configs_router, prefix="/api")
 app.include_router(global_notifications_router, prefix="/api")
