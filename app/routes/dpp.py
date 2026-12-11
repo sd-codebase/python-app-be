@@ -56,6 +56,18 @@ def marking(question: dict) -> Dict[str, Any]:
     return {"marks": 4.0, "negative": 1.0, "scoring": None}
 
 
+def marking_text() -> str:
+    """Marking shown on the "Ready to start" screen, e.g. "+4 / -1"."""
+    course = _course()
+    if course == "jee-advanced":
+        return "+3 / -1 (varies by question type)"
+    if course in ("mht-cet-pcm", "mht-cet-pcb"):
+        return "+1 / 0"
+    if course in ("mpsc-gs", "police-bharti"):
+        return "+2 / -0.5"
+    return "+4 / -1"
+
+
 def score_dpp_question(q: dict, user_answer: Optional[str]):
     """q is an attempt question snapshot: correct_answer, type, has_integer_answer, marks, negative, scoring."""
     if q.get("has_integer_answer") and not q.get("type") and user_answer not in (None, ""):
@@ -195,6 +207,7 @@ async def get_today(current_user: dict = Depends(get_current_active_user)):
             "subject_name_en": s.get("subject_name_en"),
             "question_count": len(s.get("question_ids") or []),
             "time_limit_minutes": s.get("time_limit_minutes"),
+            "marking": marking_text(),
             "status": a["status"] if a else "not_started",
             "attempt_id": a["id"] if a else None,
         }
