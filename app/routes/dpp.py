@@ -85,6 +85,7 @@ class AnswerItem(BaseModel):
 
 class SaveRequest(BaseModel):
     answers: List[AnswerItem] = []
+    time_spent_sec: Optional[int] = None
 
 
 def _remaining_seconds(attempt: dict) -> int:
@@ -135,6 +136,7 @@ def _attempt_summary(a: dict) -> dict:
         "correct_count": a.get("correct_count"),
         "wrong_count": a.get("wrong_count"),
         "unanswered": a.get("unanswered"),
+        "time_spent_sec": a.get("time_spent_sec"),
     }
 
 
@@ -357,7 +359,12 @@ async def submit_attempt(attempt_id: str, request: SaveRequest, current_user: di
             wrong += 1
     total = len(questions)
     max_score = sum(q["marks"] for q in questions)
+    now = datetime.utcnow()
+    limit_s = int(attempt.get("time_limit_minutes") or 0) * 60
+    spent = request.time_spent_sec if request.time_spent_sec is not None else int((now - attempt["started_at"]).total_seconds())
+    spent = max(0, min(spent, limit_s)) if limit_s else max(0, spent)
     update = {
+        "time_spent_sec": spent,
         "questions": questions,
         "status": "submitted",
         "submitted_at": datetime.utcnow(),
