@@ -26,6 +26,7 @@ from app.models.test import (
     QuestionResult,
 )
 from app.dependencies import get_current_active_user
+from app.utils.unfinished_limit import ensure_can_start_new
 
 router = APIRouter(prefix="/user-tests", tags=["user-generated-tests"])
 
@@ -403,18 +404,8 @@ async def generate_test(
     """
     db = get_database()
 
-    # Check for unattempted tests limit
-    unattempted_count = await db.generated_tests.count_documents({
-        "user_id": current_user["id"],
-        "generation_status": "completed",
-        "is_submitted": False
-    })
-
-    if unattempted_count >= 3:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You have 3 or more unattempted/unfinished tests. Please complete or delete existing tests before generating new ones."
-        )
+    # At most 3 unfinished tests/papers (previous-year paper attempts count too; daily practice does not)
+    await ensure_can_start_new(db, current_user["id"])
 
     # Fetch the set test format
     set_test = await db.set_tests.find_one({"id": data.set_test_id})
