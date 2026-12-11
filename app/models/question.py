@@ -87,3 +87,5 @@ class PublicQuestion(BaseModel):
 
 class PublicSolution(BaseModel):
     solution: str
+    # Set only when the answer key is disputed or missing (review mode only: the renderer asks for the solution only then)
+    answer_note: Optional[dict[str, Any]] = None
