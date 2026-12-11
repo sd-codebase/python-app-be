@@ -52,6 +52,7 @@ BODY = {"subject": "  Payment   not showing ", "message": "I paid but premium is
 
 
 async def main_test():
+    await db.support_limits.create_index("user_id", unique=True)
     transport = httpx.ASGITransport(app=main.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         r = await c.post("/api/support/tickets", json={**BODY, "subject": "x" * 31})
@@ -120,9 +121,18 @@ async def main_test():
 
         # 24h window passes -> can send again
         await db.support_tickets.update_one({"id": t["id"]}, {"$set": {"created_at": datetime.utcnow() - timedelta(hours=25)}})
+        await db.support_limits.update_one({"user_id": "u1"}, {"$set": {"last_at": datetime.utcnow() - timedelta(hours=25)}})
         current["user"] = U1
         r = await c.post("/api/support/tickets", json=BODY)
         check(r.status_code == 201, "can send again after 24h")
+
+        # Two requests at the same instant from a user who is free to send: only one ticket is created
+        await db.support_tickets.delete_many({"user_id": "u1"})
+        await db.support_limits.delete_many({"user_id": "u1"})
+        rs = await asyncio.gather(*[c.post("/api/support/tickets", json=BODY) for _ in range(5)])
+        codes = sorted(x.status_code for x in rs)
+        check(codes.count(201) == 1 and codes.count(429) == 4, f"5 simultaneous requests -> one ticket (got {codes})")
+        check(await db.support_tickets.count_documents({"user_id": "u1"}) == 1, "only one ticket saved")
 
     print(f"\n{ok} checks passed")
 

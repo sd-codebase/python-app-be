@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 from uuid import uuid4
 
+from pymongo.errors import DuplicateKeyError
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.database import get_database
@@ -70,6 +71,22 @@ async def create_ticket(
                 headers={"X-Next-Allowed-At": _fmt_time(allowed_at)},
             )
 
+    # Atomic guard: the check above can race (two requests at the same instant). This claims the
+    # user's 24h slot in one database operation; a unique index on support_limits.user_id makes the
+    # loser fail instead of creating a second ticket.
+    cutoff = now - timedelta(hours=COOLDOWN_HOURS)
+    try:
+        await db.support_limits.update_one(
+            {"user_id": current_user["id"], "last_at": {"$lte": cutoff}},
+            {"$set": {"last_at": now}},
+            upsert=True,
+        )
+    except DuplicateKeyError:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="You can send only one request every 24 hours",
+        )
+
     doc = {
         "id": str(uuid4()),
         "user_id": current_user["id"],
@@ -87,7 +104,12 @@ async def create_ticket(
         "last_reply_at": None,
         "closed_at": None,
     }
-    await db.support_tickets.insert_one(doc)
+    try:
+        await db.support_tickets.insert_one(doc)
+    except Exception:
+        # Do not lock the user out for 24h when nothing was saved
+        await db.support_limits.update_one({"user_id": current_user["id"]}, {"$set": {"last_at": cutoff}})
+        raise
     return {"data": _user_view(doc), "message": "Request sent"}
 
 

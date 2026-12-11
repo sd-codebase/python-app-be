@@ -27,6 +27,7 @@ async def connect_to_mongo():
     # Support tickets: a user's latest ticket (24h limit) and the admin list
     await db.support_tickets.create_index([("user_id", 1), ("created_at", -1)])
     await db.support_tickets.create_index([("status", 1), ("created_at", -1)])
+    await db.support_limits.create_index("user_id", unique=True)
 
     # Token blacklist index with TTL (auto-cleanup after token expiry)
     await db.blacklisted_tokens.create_index("token", unique=True)
