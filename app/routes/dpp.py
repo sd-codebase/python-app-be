@@ -64,9 +64,9 @@ def marking_text() -> str:
     course = _course()
     if course == "jee-advanced":
         return "+3 / -1 (varies by question type)"
-    if course in ("mht-cet-pcm", "mht-cet-pcb"):
+    if course in ("mht-cet-pcm", "mht-cet-pcb", "police-bharti"):
         return "+1 / 0"
-    if course in ("mpsc-gs", "police-bharti"):
+    if course == "mpsc-gs":
         return "+2 / -0.5"
     return "+4 / -1"
 
