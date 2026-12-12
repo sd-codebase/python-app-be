@@ -88,10 +88,27 @@ class StoreUrl(_Strict):
     ios: Optional[HttpUrl] = None
 
 
+_UNIT = r"^ca-app-pub-\d{16}/\d{10}$"
+
+
+class AdUnits(_Strict):
+    banner: Optional[str] = Field(default=None, pattern=_UNIT)
+    rewarded: Optional[str] = Field(default=None, pattern=_UNIT)
+
+
+class AdSettings(_Strict):
+    """Unit ids left empty fall back to the ones built into the app."""
+    banner_enabled: bool = True
+    rewarded_enabled: bool = True
+    android: AdUnits = Field(default_factory=AdUnits)
+    ios: AdUnits = Field(default_factory=AdUnits)
+
+
 class AppSettings(_Strict):
     min_version: MinVersion = Field(default_factory=MinVersion)
     update_message: Optional[str] = Field(default=None, max_length=200)
     store_url: StoreUrl = Field(default_factory=StoreUrl)
+    ads: AdSettings = Field(default_factory=AdSettings)
 
 
 class SaveUiConfig(_Strict):
