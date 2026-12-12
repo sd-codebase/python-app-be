@@ -1,3 +1,4 @@
+from pymongo import ReturnDocument
 import re
 from datetime import datetime, timedelta
 from uuid import uuid4
@@ -27,6 +28,9 @@ from app.dependencies import get_current_active_user, security
 from app.config import settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+MAX_OTP_ATTEMPTS = 5
+REGISTRATION_WINDOW = timedelta(minutes=30)
 
 
 @router.post("/login", response_model=APIResponse[TokenResponse])
@@ -91,6 +95,7 @@ async def send_otp(request: Request, data: SendWhatsAppOTPRequest):
                 "$set": {
                     "otp_code": otp,
                     "otp_expiry": get_otp_expiry(),
+                    "otp_attempts": 0,
                     "updated_at": now,
                 }
             }
@@ -171,6 +176,17 @@ async def verify_whatsapp_otp(request: VerifyWhatsAppOTPRequest):
             )
 
         if user["otp_code"] != request.otp:
+            # a code can be guessed at only a few times before a new one must be requested
+            tried = await db.users.find_one_and_update(
+                {"whatsapp_number": request.phone}, {"$inc": {"otp_attempts": 1}},
+                return_document=ReturnDocument.AFTER)
+            if tried and tried.get("otp_attempts", 0) >= MAX_OTP_ATTEMPTS:
+                await db.users.update_one({"whatsapp_number": request.phone},
+                                          {"$set": {"otp_code": None, "otp_expiry": None}})
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Too many wrong attempts. Please request a new OTP."
+                )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid OTP"
@@ -183,6 +199,8 @@ async def verify_whatsapp_otp(request: VerifyWhatsAppOTPRequest):
             "$set": {
                 "otp_code": None,
                 "otp_expiry": None,
+                "otp_attempts": 0,
+                "otp_verified_at": datetime.utcnow(),
                 "updated_at": datetime.utcnow(),
             }
         }
@@ -239,7 +257,9 @@ async def complete_registration(request: CompleteRegistrationRequest):
             detail="User already registered"
         )
 
-    if not user.get("is_active"):
+    # the phone number alone must not be enough: the code was entered a short while ago
+    verified_at = user.get("otp_verified_at")
+    if not user.get("is_active") or not verified_at or datetime.utcnow() - verified_at > REGISTRATION_WINDOW:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Please verify OTP first"
