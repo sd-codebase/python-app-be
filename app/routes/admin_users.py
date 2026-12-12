@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from uuid import uuid4
 from typing import List, Optional
@@ -65,6 +66,7 @@ async def get_users(
     if is_verified is not None:
         query["is_verified"] = is_verified
     if search:
+        search = re.escape(search)
         query["$or"] = [
             {"full_name": {"$regex": search, "$options": "i"}},
             {"email": {"$regex": search, "$options": "i"}},
