@@ -11,7 +11,7 @@ async def connect_to_database():
 
 async def close_database():
     if db:
-        await db.pool.close()
+        await db.close()
 
 
 def get_database():
