@@ -34,6 +34,8 @@ from app.routes import (
     admin_question_reports_router,
     offer_banner_router,
     admin_offer_banner_router,
+    ui_config_router,
+    admin_ui_config_router,
     support_router,
     admin_support_router,
 )
@@ -113,6 +115,8 @@ app.include_router(question_reports_router, prefix="/api")
 app.include_router(admin_question_reports_router, prefix="/api")
 app.include_router(offer_banner_router, prefix="/api")
 app.include_router(admin_offer_banner_router, prefix="/api")
+app.include_router(ui_config_router, prefix="/api")
+app.include_router(admin_ui_config_router, prefix="/api")
 app.include_router(support_router, prefix="/api")
 app.include_router(admin_support_router, prefix="/api")
 
