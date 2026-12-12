@@ -849,8 +849,9 @@ async def submit_test(
 
     now = datetime.utcnow()
 
-    await db.generated_tests.update_one(
-        {"id": test_id},
+    # claim and store in one step, so two copies of a submission cannot both be recorded
+    claimed = await db.generated_tests.update_one(
+        {"id": test_id, "is_submitted": False},
         {
             "$set": {
                 "questions": updated_questions,
@@ -860,6 +861,11 @@ async def submit_test(
             }
         }
     )
+    if not claimed.modified_count:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Test has already been submitted"
+        )
 
     # Create unified attempt record
     attempt_id = str(uuid4())
