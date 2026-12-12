@@ -44,6 +44,29 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Comparison setup: the current Develop backend on a throwaway copy of the dev Mongo
+  refmongo:
+    image: mongo:8
+    profiles: [compare]
+    volumes:
+      - refmongo:/data/db
+
+  oldapi:
+    build: .
+    profiles: [compare]
+    command: python /srv/tools/run_old_api.py
+    env_file: .env.compose
+    environment:
+      OLD_MONGODB_URL: mongodb://refmongo:27017
+      ENVIRONMENT: development
+      NOTIFICATION_MODE: development
+    volumes:
+      - ${OLD_BE_DIR:-/Volumes/DevStorage/code/jee-neet-adv-mock-tests/be}/app:/srv/old/app:ro
+      - ./tools:/srv/tools:ro
+    ports:
+      - "127.0.0.1:9001-9007:9001-9007"
+    depends_on: [refmongo]
+
   api:
     build: .
     env_file: .env.compose
@@ -56,6 +79,7 @@ services:
     volumes:
       - ./app:/srv/app
       - ./tests:/srv/tests
+      - ./tools:/srv/tools
       - ${RESOURCES_DIR:-./resources-data}:/srv/resources-data:ro
     depends_on:
       migrate:
@@ -63,3 +87,4 @@ services:
 
 volumes:
   pgdata:
+  refmongo:

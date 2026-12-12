@@ -48,6 +48,17 @@ def _scalar(value):
     return value
 
 
+def _is_date(expr: str) -> str:
+    return f"starts_with({expr} #>> '{{}}', chr(1) || 'D')"
+
+
+def _type_rank(expr: str) -> str:
+    """Mongo's order between types: null, number, text, object, array, true/false, date."""
+    return (f"CASE jsonb_typeof({expr}) WHEN 'number' THEN 1 "
+            f"WHEN 'string' THEN CASE WHEN {_is_date(expr)} THEN 6 ELSE 2 END "
+            "WHEN 'object' THEN 3 WHEN 'array' THEN 4 WHEN 'boolean' THEN 5 ELSE 0 END")
+
+
 def _column_condition(column: str, kind: str, op: str, value, params: Params) -> str:
     if op == "$eq":
         return f"{column} IS NULL" if value is None else f"{column} = {params.add(value)}"
@@ -87,8 +98,11 @@ def _condition(field: str, op: str, value, options: str, params: Params, columns
         symbol = {"$lt": "<", "$lte": "<=", "$gt": ">", "$gte": ">="}[op]
         encoded = _scalar(value)
         kind = "string" if isinstance(encoded, str) else "number"
-        # Like Mongo, only values of the same type compare
-        return f"(jsonb_typeof({expr}) = '{kind}' AND {expr} {symbol} {params.add(dumps(encoded))}::jsonb)"
+        # Like Mongo, only values of the same type compare (a date never matches a text date)
+        same_type = f"jsonb_typeof({expr}) = '{kind}'"
+        if kind == "string":
+            same_type += f" AND {'' if isinstance(value, datetime) else 'NOT '}{_is_date(expr)}"
+        return f"({same_type} AND {expr} {symbol} {params.add(dumps(encoded))}::jsonb)"
     if op == "$regex":
         text = f"({expr}) #>> '{{}}'"
         operator = "~*" if "i" in options else "~"
@@ -119,8 +133,12 @@ def order_by(sort: list, columns: Columns = Columns()) -> str:
     terms = []
     for field, direction in sort or []:
         # Mongo sorts a missing field like null: first ascending, last descending
-        expr = columns[field][0] if field in columns else f"COALESCE({_json_path(field)}, 'null'::jsonb)"
-        terms.append(f"{expr} {'ASC NULLS FIRST' if direction == 1 else 'DESC NULLS LAST'}")
+        way = "ASC NULLS FIRST" if direction == 1 else "DESC NULLS LAST"
+        if field in columns:
+            terms.append(f"{columns[field][0]} {way}")
+            continue
+        expr = f"COALESCE({_json_path(field)}, 'null'::jsonb)"
+        terms += [f"{_type_rank(expr)} {way}", f"{expr} {way}"]
     terms.append("rowid ASC")
     return "ORDER BY " + ", ".join(terms)
 
