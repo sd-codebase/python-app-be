@@ -1,3 +1,7 @@
+import hashlib
+import json
+from datetime import timedelta
+from pymongo.errors import DuplicateKeyError
 from datetime import datetime
 from uuid import uuid4
 from typing import List, Optional
@@ -16,6 +20,8 @@ from app.models.test_attempt import (
 )
 from app.dependencies import get_current_active_user
 from app.utils.rank_prediction import get_rank_prediction_from_test
+
+REPEAT_SECONDS = 60
 
 router = APIRouter(prefix="/tests", tags=["test-attempts"])
 
@@ -193,7 +199,21 @@ async def submit_test(
         "rank_prediction": rank_prediction,
     }
 
-    await db.test_attempts.insert_one(attempt_doc)
+    # The same answers for the same test within a minute are one submission sent twice
+    # (a double tap, or a retry on a poor network), not a retake.
+    submit_key = hashlib.sha256(json.dumps(
+        [current_user["id"], test_source.value, test_id, sorted(user_answers_map.items())],
+        default=str).encode()).hexdigest()
+    attempt_doc["submit_key"] = submit_key
+    attempt_doc["submit_once"] = f"{submit_key}:{int(now.timestamp() // REPEAT_SECONDS)}"
+    recent = {"submit_key": submit_key, "submitted_at": {"$gte": now - timedelta(seconds=REPEAT_SECONDS)}}
+    earlier = await db.test_attempts.find_one(recent)
+    if earlier:
+        return _submitted(earlier)
+    try:
+        await db.test_attempts.insert_one(attempt_doc)
+    except DuplicateKeyError:  # both copies arrived at the same moment
+        return _submitted(await db.test_attempts.find_one({"submit_once": attempt_doc["submit_once"]}))
 
     # Update is_submitted in the original test document
     if test_source == TestSource.USER_GENERATED:
@@ -202,25 +222,20 @@ async def submit_test(
             {"$set": {"is_submitted": True, "submitted_at": now, "score": score}}
         )
 
+    return _submitted(attempt_doc)
+
+
+def _submitted(attempt: dict) -> dict:
+    """The reply to a submission, built from the stored attempt."""
+    fields = ("test_id", "test_name", "test_source", "total_questions", "correct_count", "wrong_count",
+              "unanswered", "partial_count", "score", "max_score", "percentage", "time_taken_seconds",
+              "submitted_at", "rank_prediction")
     return {
         "data": {
-            "attempt_id": attempt_id,
-            "test_id": test_id,
-            "test_name": attempt_doc["test_name"],
-            "test_source": test_source.value,
-            "total_questions": total,
-            "correct_count": correct_count,
-            "wrong_count": wrong_count,
-            "unanswered": unanswered,
-            "partial_count": partial_count,
-            "score": score,
-            "max_score": max_score,
-            "percentage": round(percentage, 2),
-            "negative_marking_applied": negative_marks > 0,
-            "time_taken_seconds": request.time_taken_seconds,
-            "results": [QuestionResult(**r).model_dump() for r in results],
-            "submitted_at": now,
-            "rank_prediction": rank_prediction,
+            "attempt_id": attempt["id"],
+            **{f: attempt.get(f) for f in fields},
+            "negative_marking_applied": attempt["negative_marks"] > 0,
+            "results": [QuestionResult(**r).model_dump() for r in attempt["questions"]],
         },
         "message": "Test submitted successfully"
     }
