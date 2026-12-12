@@ -192,6 +192,12 @@ def project(doc: dict, projection) -> dict:
     fields = {k: v for k, v in projection.items() if k != "_id"}
     keep_id = projection.get("_id", 1)
     if any(fields.values()):
+        # plain top-level names, the common case: test generation trims hundreds of thousands of records
+        if not any("." in f for f in fields):
+            out = {f: doc[f] for f in fields if f in doc}
+            if keep_id and "_id" in doc:
+                out["_id"] = doc["_id"]
+            return out
         out: dict = {}
         if keep_id and "_id" in doc:
             out["_id"] = doc["_id"]
