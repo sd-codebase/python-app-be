@@ -78,6 +78,13 @@ class HomeScreen(_Strict):
     blocks: List[Block] = Field(min_length=1, max_length=20)
 
 
+class Banners(_Strict):
+    """Announcements on screens other than home."""
+    papers: List[BannerBlock] = Field(default_factory=list, max_length=3)
+    daily: List[BannerBlock] = Field(default_factory=list, max_length=3)
+    result: List[BannerBlock] = Field(default_factory=list, max_length=3)
+
+
 class MinVersion(_Strict):
     android: Optional[str] = Field(default=None, pattern=r"^\d+(\.\d+){0,2}$")
     ios: Optional[str] = Field(default=None, pattern=r"^\d+(\.\d+){0,2}$")
@@ -114,12 +121,14 @@ class AppSettings(_Strict):
 class SaveUiConfig(_Strict):
     app: AppSettings = Field(default_factory=AppSettings)
     home: Optional[HomeScreen] = None
+    banners: Optional[Banners] = None
 
 
 class UiConfigState(BaseModel):
     version: int = 0
     app: AppSettings = Field(default_factory=AppSettings)
     home: Optional[HomeScreen] = None
+    banners: Optional[Banners] = None
 
 
 class AdminUiConfig(UiConfigState):

@@ -39,6 +39,7 @@ async def admin_save(data: SaveUiConfig, admin: dict = Depends(require_admin)):
     db = get_database()
     update = {"$set": {**data.model_dump(mode="json", exclude_none=True),
                        "home": data.home.model_dump(mode="json", exclude_none=True) if data.home else None,
+                       "banners": data.banners.model_dump(mode="json", exclude_none=True) if data.banners else None,
                        "updated_at": datetime.utcnow()},
               "$inc": {"version": 1}}
     for attempt in (1, 2):
