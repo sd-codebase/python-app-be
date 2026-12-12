@@ -17,6 +17,7 @@ from app.routes.global_notifications import router as global_notifications_route
 from app.routes.activity_logs import router as activity_logs_router, admin_router as admin_activity_logs_router
 from app.routes.question_reports import router as question_reports_router, admin_router as admin_question_reports_router
 from app.routes.offer_banner import router as offer_banner_router, admin_router as admin_offer_banner_router
+from app.routes.ui_config import router as ui_config_router, admin_router as admin_ui_config_router
 from app.routes.support_tickets import router as support_router, admin_router as admin_support_router
 
 __all__ = [
@@ -44,6 +45,8 @@ __all__ = [
     "admin_question_reports_router",
     "offer_banner_router",
     "admin_offer_banner_router",
+    "ui_config_router",
+    "admin_ui_config_router",
     "support_router",
     "admin_support_router",
 ]
