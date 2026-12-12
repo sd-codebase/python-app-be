@@ -52,6 +52,9 @@ def run(test):
                 await db.activity_logs.delete_many({})
             with use_app("neet"):
                 await db.support_tickets.delete_many({})
+            for app in ("mpsc-gs", "police-bharti"):
+                with use_app(app):
+                    await db.chapters.delete_many({"id": "chapter-1"})
             await test(db, mongo)
         finally:
             await db.pool.close()
@@ -188,4 +191,36 @@ def test_aggregations_match_mongo():
                 got = await db.support_tickets.aggregate(p).to_list(None)
                 want = await mongo.support_tickets.aggregate(p).to_list(None)
                 assert got == want, p
+    run(t)
+
+
+def test_mixed_date_types_sort_and_compare_like_mongo():
+    """Older records hold dates as text, newer ones as real dates."""
+    async def t(db, mongo):
+        with use_app("neet"):
+            docs = [{"id": "text", "at": "2026-11-26T09:19:22Z"}, {"id": "date", "at": T(1)},
+                    {"id": "late", "at": T(5)}, {"id": "none"}, {"id": "num", "at": 7}]
+            for target in (db, mongo):
+                await target.support_tickets.insert_many([dict(d) for d in docs])
+            for direction in (1, -1):
+                got = [d["id"] for d in await db.support_tickets.find({}).sort("at", direction).to_list(None)]
+                want = [d["id"] for d in await mongo.support_tickets.find({}).sort("at", direction).to_list(None)]
+                assert got == want, direction
+            for f in ({"at": {"$gte": T(1)}}, {"at": {"$lt": T(3)}}, {"at": {"$gt": "2000"}}):
+                got = sorted([d["id"] for d in await db.support_tickets.find(f).to_list(None)])
+                want = sorted([d["id"] for d in await mongo.support_tickets.find(f).to_list(None)])
+                assert got == want, f
+    run(t)
+
+
+def test_same_chapter_id_stays_separate_per_app():
+    """MPSC and Police Bharti reuse chapter ids; each must only see its own."""
+    async def t(db, mongo):
+        for app, name in (("mpsc-gs", "MPSC history"), ("police-bharti", "Police history")):
+            with use_app(app):
+                await db.chapters.insert_one({"id": "chapter-1", "name": name})
+        for app, name in (("mpsc-gs", "MPSC history"), ("police-bharti", "Police history")):
+            with use_app(app):
+                found = await db.chapters.find({"id": "chapter-1"}).to_list(None)
+                assert [c["name"] for c in found] == [name]
     run(t)
