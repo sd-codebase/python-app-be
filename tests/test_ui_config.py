@@ -68,3 +68,15 @@ def test_unknown_blocks_and_actions_are_refused():
 def test_saving_needs_an_admin():
     with client("mpscgs") as c:
         assert c.put("/api/admin/ui-config", json={}).status_code in (401, 403)
+
+
+def test_ad_settings_accept_only_real_unit_ids():
+    with client("mpscgs") as c:
+        head = admin(c)
+        bad = {"app": {"ads": {"android": {"banner": "not-an-ad-unit"}}}}
+        assert c.put("/api/admin/ui-config", json=bad, headers=head).status_code == 422
+        good = {"app": {"ads": {"banner_enabled": False, "ios": {"rewarded": "ca-app-pub-1234567890123456/1234567890"}}}}
+        assert c.put("/api/admin/ui-config", json=good, headers=head).status_code == 200
+        ads = c.get("/api/public/ui-config").json()["data"]["app"]["ads"]
+        assert ads["banner_enabled"] is False and ads["ios"]["rewarded"].endswith("/1234567890")
+        c.put("/api/admin/ui-config", json={}, headers=head)
