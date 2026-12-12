@@ -6,14 +6,14 @@ from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
-from app.database import connect_to_mongo, close_mongo_connection
+from app.database import connect_to_database, close_database
+from app.utils.app_context import AppContextMiddleware
 from app.utils.rate_limiter import limiter
 from app.routes import (
     courses_router,
     subjects_router,
     chapters_router,
     topics_router,
-    migration_router,
     auth_router,
     user_tests_router,
     set_tests_router,
@@ -41,14 +41,14 @@ from app.routes import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await connect_to_mongo()
+    await connect_to_database()
     yield
-    await close_mongo_connection()
+    await close_database()
 
 
 app = FastAPI(
     title="Education API",
-    description="FastAPI CRUD application for education management with MongoDB",
+    description="FastAPI CRUD application for education management with PostgreSQL",
     version="1.0.0",
     lifespan=lifespan,
     swagger_ui_parameters={"persistAuthorization": True},
@@ -65,6 +65,8 @@ async def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded):
     )
 
 
+app.add_middleware(AppContextMiddleware)
+# added last so it runs first: error responses carry CORS headers too
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -86,7 +88,6 @@ app.include_router(chapters_router, prefix="/api")
 app.include_router(topics_router, prefix="/api")
 app.include_router(public_router, prefix="/api")
 app.include_router(public_solutions_router, prefix="/api")
-app.include_router(migration_router, prefix="/api")
 app.include_router(set_tests_router, prefix="/api")
 app.include_router(admin_users_router, prefix="/api")
 # User Generated Tests (private to each user)

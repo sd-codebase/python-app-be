@@ -5,8 +5,9 @@ import asyncpg
 from pymongo import ReturnDocument
 from pymongo.errors import BulkWriteError, DuplicateKeyError
 
+from app.pg.aggregate import AggregateCursor
 from app.pg.codec import dumps
-from app.pg.query import Columns, Params, apply_update, equality_fields, order_by, project, where
+from app.pg.query import Columns, Params, apply_update, equality_fields, order_by, project, select_expression, where
 
 
 class Collection:
@@ -19,11 +20,11 @@ class Collection:
 
     # ---- reads ----
 
-    def _select(self, filter_, sort=None, skip=0, limit=0, for_update=False):
+    def _select(self, filter_, sort=None, skip=0, limit=0, for_update=False, projection=None):
         params = Params()
         # app_id is filtered here as well as by row level security
         app = params.add(self.database.app_id())
-        sql = (f"SELECT rowid, doc::text AS doc FROM {self.table} "
+        sql = (f"SELECT rowid, {select_expression(projection)} AS doc FROM {self.table} "
                f"WHERE app_id = {app} AND {where(filter_, params, self.columns)} {order_by(sort, self.columns)}")
         if limit:
             sql += f" LIMIT {int(limit)}"
@@ -33,8 +34,8 @@ class Collection:
             sql += " FOR UPDATE"
         return sql, params.values
 
-    async def _rows(self, filter_, sort=None, skip=0, limit=0):
-        sql, values = self._select(filter_, sort, skip, limit)
+    async def _rows(self, filter_, sort=None, skip=0, limit=0, projection=None):
+        sql, values = self._select(filter_, sort, skip, limit, projection=projection)
         async with self.database.transaction() as conn:
             return await conn.fetch(sql, *values)
 
@@ -58,6 +59,9 @@ class Collection:
             if field in doc and doc[field] not in seen:
                 seen.append(doc[field])
         return seen
+
+    def aggregate(self, pipeline, **_):
+        return AggregateCursor(self, pipeline)
 
     # ---- writes ----
 
@@ -176,7 +180,7 @@ class Cursor:
         limit = self._limit
         if length:
             limit = min(limit, length) if limit else length
-        rows = await self.collection._rows(self.filter, self._sort, self._skip, limit)
+        rows = await self.collection._rows(self.filter, self._sort, self._skip, limit, self.projection)
         loads = self.collection.database.loads
         return [project(loads(row["doc"]), self.projection) for row in rows]
 

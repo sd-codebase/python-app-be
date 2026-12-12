@@ -162,3 +162,30 @@ def test_apps_cannot_see_each_other():
         with use_app("police-bharti"):
             assert (await db.support_tickets.find_one({"id": "a"}))["secret"] == 1
     run(t)
+
+
+def test_aggregations_match_mongo():
+    async def t(db, mongo):
+        with use_app("police-bharti"):
+            rows = [{"id": str(i), "u": f"u{i % 3}", "s": "open" if i % 2 else "done", "score": i,
+                     "at": T(1 + i), "flag": i % 4 == 0} for i in range(12)]
+            for d in rows:
+                await db.support_tickets.insert_one(dict(d))
+                await mongo.support_tickets.insert_one(dict(d))
+            pipelines = [
+                [{"$match": {"s": "open"}}, {"$group": {
+                    "_id": "$u", "n": {"$sum": 1}, "best": {"$max": "$score"}, "low": {"$min": "$at"},
+                    "done": {"$sum": {"$cond": [{"$eq": ["$s", "done"]}, 1, 0]}},
+                    "flags": {"$sum": {"$cond": ["$flag", 1, 0]}}}}, {"$sort": {"_id": 1}}],
+                [{"$group": {"_id": {"q": "$u", "s": "$s"}}}, {"$group": {"_id": "$_id.s", "n": {"$sum": 1}}},
+                 {"$sort": {"_id": 1}}],
+                [{"$match": {}}, {"$sort": {"at": 1}}, {"$group": {
+                    "_id": "$u", "last": {"$last": "$score"}, "first": {"$first": "$score"},
+                    "all": {"$push": {"id": "$id", "s": "$s"}}}}, {"$sort": {"last": -1}},
+                 {"$facet": {"items": [{"$skip": 1}, {"$limit": 1}], "total": [{"$count": "count"}]}}],
+            ]
+            for p in pipelines:
+                got = await db.support_tickets.aggregate(p).to_list(None)
+                want = await mongo.support_tickets.aggregate(p).to_list(None)
+                assert got == want, p
+    run(t)
