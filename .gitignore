@@ -97,3 +97,4 @@ celerybeat.pid
 
 Hostinger VPS.txt
 Hostinger-new-VPS-mock-test.txt
+.env.compose

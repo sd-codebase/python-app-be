@@ -1,0 +1,51 @@
+# Local development stack. All data stays on DevStorage (the Docker data folder is there too).
+name: emt-v2
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: emt
+      POSTGRES_USER: owner
+      POSTGRES_PASSWORD: ${DB_OWNER_PASSWORD:?set in .env.compose}
+      # C collation: text in JSON documents sorts the same way the old database sorted it
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U owner -d emt"]
+      interval: 3s
+      retries: 30
+    shm_size: 256mb
+
+  migrate:
+    build: .
+    command: python -m app.pg.migrate
+    environment:
+      ADMIN_DATABASE_URL: postgresql://owner:${DB_OWNER_PASSWORD}@db:5432/emt
+      API_DB_PASSWORD: ${DB_API_PASSWORD:?set in .env.compose}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: .
+    env_file: .env.compose
+    environment:
+      DATABASE_URL: postgresql://api:${DB_API_PASSWORD}@db:5432/emt
+      ENVIRONMENT: development
+      NOTIFICATION_MODE: development
+    ports:
+      - "127.0.0.1:8100:8000"
+    volumes:
+      - ./app:/srv/app
+      - ./tests:/srv/tests
+      - ${RESOURCES_DIR:-./resources-data}:/srv/resources-data:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
