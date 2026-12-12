@@ -22,8 +22,10 @@ QUESTION_COLUMNS = Columns({
 class Database:
     loads = staticmethod(loads)
 
-    def __init__(self, pool: asyncpg.Pool):
+    def __init__(self, pool: asyncpg.Pool, lock_pool: asyncpg.Pool):
         self.pool = pool
+        # Separate, so that requests waiting on a lock can never use up the connections its holder needs
+        self.lock_pool = lock_pool
         self._collections = {name: Collection(self, name, name) for name in DOC_TABLES}
         self._collections["questions"] = Collection(
             self, "questions", "app_questions", QUESTION_COLUMNS, read_only=True)
@@ -40,6 +42,18 @@ class Database:
                 await conn.execute("SELECT set_config('app.app_id', $1, true)", app_id)
                 yield conn
 
+    @asynccontextmanager
+    async def lock(self, name: str):
+        """One holder at a time per app and name, across all server processes."""
+        async with self.lock_pool.acquire() as conn:
+            async with conn.transaction():
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"{self.app_id()}:{name}")
+                yield
+
+    async def close(self):
+        await self.lock_pool.close()
+        await self.pool.close()
+
     def __getattr__(self, name):
         try:
             return self.__dict__["_collections"][name]
@@ -51,4 +65,5 @@ class Database:
 
 
 async def create_database(url: str) -> Database:
-    return Database(await asyncpg.create_pool(url, min_size=1, max_size=20))
+    return Database(await asyncpg.create_pool(url, min_size=1, max_size=20),
+                    await asyncpg.create_pool(url, min_size=0, max_size=5))

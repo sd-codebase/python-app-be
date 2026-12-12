@@ -26,7 +26,7 @@ from app.models.test import (
     QuestionResult,
 )
 from app.dependencies import get_current_active_user
-from app.utils.unfinished_limit import ensure_can_start_new
+from app.utils.unfinished_limit import GENERATION_TIMEOUT, ensure_can_start_new
 
 router = APIRouter(prefix="/user-tests", tags=["user-generated-tests"])
 
@@ -405,51 +405,52 @@ async def generate_test(
     db = get_database()
 
     # At most 3 unfinished tests/papers (previous-year paper attempts count too; daily practice does not)
-    await ensure_can_start_new(db, current_user["id"])
+    async with db.lock(f"start:{current_user['id']}"):
+        await ensure_can_start_new(db, current_user["id"])
 
-    # Fetch the set test format
-    set_test = await db.set_tests.find_one({"id": data.set_test_id})
-    if not set_test:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Set test format not found"
-        )
+        # Fetch the set test format
+        set_test = await db.set_tests.find_one({"id": data.set_test_id})
+        if not set_test:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Set test format not found"
+            )
 
-    test_id = str(uuid4())
-    now = datetime.utcnow()
+        test_id = str(uuid4())
+        now = datetime.utcnow()
 
-    # Auto-generate name based on test type
-    test_type_labels = {
-        "topic": "Topic Test",
-        "chapter": "Chapter Quiz",
-        "subject": "Subject Test",
-        "course": "Full Test",
-    }
-    auto_name = test_type_labels.get(set_test["test_type"], "Test")
+        # Auto-generate name based on test type
+        test_type_labels = {
+            "topic": "Topic Test",
+            "chapter": "Chapter Quiz",
+            "subject": "Subject Test",
+            "course": "Full Test",
+        }
+        auto_name = test_type_labels.get(set_test["test_type"], "Test")
 
-    # Create pending test record
-    test_doc = {
-        "id": test_id,
-        "user_id": current_user["id"],
-        "name": auto_name,  # Auto-generated, will be updated with reference_name
-        "set_test_id": data.set_test_id,
-        "set_test_name": set_test["name"],
-        "test_type": set_test["test_type"],
-        "reference_id": data.reference_id,
-        "reference_name": "",  # Will be populated by background task
-        "time_limit_minutes": set_test["time_limit_minutes"],
-        "total_questions": 0,  # Will be populated by background task
-        "questions": [],  # Will be populated by background task
-        "generation_status": GenerationStatus.PENDING.value,
-        "error_message": None,
-        "score": None,
-        "is_submitted": False,
-        "submitted_at": None,
-        "created_at": now,
-        "generated_at": None,
-    }
+        # Create pending test record
+        test_doc = {
+            "id": test_id,
+            "user_id": current_user["id"],
+            "name": auto_name,  # Auto-generated, will be updated with reference_name
+            "set_test_id": data.set_test_id,
+            "set_test_name": set_test["name"],
+            "test_type": set_test["test_type"],
+            "reference_id": data.reference_id,
+            "reference_name": "",  # Will be populated by background task
+            "time_limit_minutes": set_test["time_limit_minutes"],
+            "total_questions": 0,  # Will be populated by background task
+            "questions": [],  # Will be populated by background task
+            "generation_status": GenerationStatus.PENDING.value,
+            "error_message": None,
+            "score": None,
+            "is_submitted": False,
+            "submitted_at": None,
+            "created_at": now,
+            "generated_at": None,
+        }
 
-    await db.generated_tests.insert_one(test_doc)
+        await db.generated_tests.insert_one(test_doc)
 
     # Add background task for test generation
     background_tasks.add_task(
@@ -495,6 +496,14 @@ async def get_test_status(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Test not found"
         )
+
+    waiting = (GenerationStatus.PENDING.value, GenerationStatus.IN_PROGRESS.value)
+    if test["generation_status"] in waiting and datetime.utcnow() - test["created_at"] > GENERATION_TIMEOUT:
+        # tell the app to stop waiting; the student can start the test again
+        lost = {"generation_status": GenerationStatus.FAILED.value,
+                "error_message": "Test generation was interrupted. Please try again."}
+        await db.generated_tests.update_one({"id": test_id, "generation_status": {"$in": list(waiting)}}, {"$set": lost})
+        test.update(lost)
 
     return {
         "data": {

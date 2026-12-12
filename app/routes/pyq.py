@@ -237,39 +237,40 @@ async def start_attempt(slug: str, current_user: dict = Depends(get_current_acti
     db = get_database()
     paper = await _published_paper(db, slug)
 
-    ongoing = await db.pyq_attempts.find_one({"user_id": current_user["id"], "paper_id": paper["id"], "status": "in_progress"}, {"_id": 0})
-    if ongoing:
-        return {"data": await _attempt_payload(db, ongoing, paper), "message": "Resuming existing attempt"}
+    async with db.lock(f"start:{current_user['id']}"):
+        ongoing = await db.pyq_attempts.find_one({"user_id": current_user["id"], "paper_id": paper["id"], "status": "in_progress"}, {"_id": 0})
+        if ongoing:
+            return {"data": await _attempt_payload(db, ongoing, paper), "message": "Resuming existing attempt"}
 
-    # A new attempt counts toward the same limit of 3 unfinished tests/papers as generated tests
-    await ensure_can_start_new(db, current_user["id"])
+        # A new attempt counts toward the same limit of 3 unfinished tests/papers as generated tests
+        await ensure_can_start_new(db, current_user["id"])
 
-    total = await db.pyq_questions.count_documents({"paper_id": paper["id"]})
-    for _ in range(3):
-        last = await db.pyq_attempts.find_one({"user_id": current_user["id"], "paper_id": paper["id"]}, {"attempt_no": 1}, sort=[("attempt_no", -1)])
-        attempt = {
-            "id": str(uuid4()),
-            "user_id": current_user["id"],
-            "paper_id": paper["id"],
-            "paper_slug": paper["slug"],
-            "paper_title": paper.get("title"),
-            "exam_name": paper.get("exam_name"),
-            "year": paper.get("year"),
-            "attempt_no": (last["attempt_no"] if last else 0) + 1,
-            "status": "in_progress",
-            "duration_minutes": paper.get("duration_minutes") or 0,
-            "total_questions": total,
-            "answers": {},
-            "language": None,
-            "started_at": datetime.utcnow(),
-            "submitted_at": None,
-        }
-        try:
-            await db.pyq_attempts.insert_one(dict(attempt))
-            return {"data": await _attempt_payload(db, attempt, paper), "message": "Attempt started successfully"}
-        except DuplicateKeyError:
-            continue
-    raise HTTPException(status_code=409, detail="Could not start the attempt, please try again")
+        total = await db.pyq_questions.count_documents({"paper_id": paper["id"]})
+        for _ in range(3):
+            last = await db.pyq_attempts.find_one({"user_id": current_user["id"], "paper_id": paper["id"]}, {"attempt_no": 1}, sort=[("attempt_no", -1)])
+            attempt = {
+                "id": str(uuid4()),
+                "user_id": current_user["id"],
+                "paper_id": paper["id"],
+                "paper_slug": paper["slug"],
+                "paper_title": paper.get("title"),
+                "exam_name": paper.get("exam_name"),
+                "year": paper.get("year"),
+                "attempt_no": (last["attempt_no"] if last else 0) + 1,
+                "status": "in_progress",
+                "duration_minutes": paper.get("duration_minutes") or 0,
+                "total_questions": total,
+                "answers": {},
+                "language": None,
+                "started_at": datetime.utcnow(),
+                "submitted_at": None,
+            }
+            try:
+                await db.pyq_attempts.insert_one(dict(attempt))
+                return {"data": await _attempt_payload(db, attempt, paper), "message": "Attempt started successfully"}
+            except DuplicateKeyError:
+                continue
+        raise HTTPException(status_code=409, detail="Could not start the attempt, please try again")
 
 
 # ---------- attempts ----------
