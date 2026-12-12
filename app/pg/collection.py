@@ -7,7 +7,9 @@ from pymongo.errors import BulkWriteError, DuplicateKeyError
 
 from app.pg.aggregate import AggregateCursor
 from app.pg.codec import dumps
-from app.pg.query import Columns, Params, apply_update, equality_fields, order_by, project, select_expression, where
+from app.pg.query import (Columns, Params, apply_update, equality_fields, order_by, project, select_expression,
+                          uses_only, where)
+from app.pg.schema import PICK_FIELDS
 
 
 class Collection:
@@ -24,8 +26,15 @@ class Collection:
         params = Params()
         # app_id is filtered here as well as by row level security
         app = params.add(self.database.app_id())
-        sql = (f"SELECT rowid, {select_expression(projection)} AS doc FROM {self.table} "
-               f"WHERE app_id = {app} AND {where(filter_, params, self.columns)} {order_by(sort, self.columns)}")
+        matching = f"WHERE app_id = {app} AND {where(filter_, params, self.columns)} {order_by(sort, self.columns)}"
+        source = self.table
+        columns = select_expression(projection)
+        if source == "app_questions" and uses_only(projection, filter_, sort, PICK_FIELDS):
+            # everything asked for is in the small copy on the placement; skip the shared content
+            source = "(SELECT app_id, rowid, id, topic_id, chapter_id, subject_id, course_id, pick AS doc " \
+                     "FROM placements) picked"
+            columns = "doc::text"  # already small; trimming per row in SQL cost more than the read
+        sql = f"SELECT rowid, {columns} AS doc FROM {source} {matching}"
         if limit:
             sql += f" LIMIT {int(limit)}"
         if skip:

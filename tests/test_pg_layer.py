@@ -4,6 +4,7 @@ and must never show one app's rows to another.
     docker compose run --rm api python -m pytest tests/test_pg_layer.py
 """
 import asyncio
+import asyncpg
 import os
 from datetime import datetime
 
@@ -223,4 +224,28 @@ def test_same_chapter_id_stays_separate_per_app():
             with use_app(app):
                 found = await db.chapters.find({"id": "chapter-1"}).to_list(None)
                 assert [c["name"] for c in found] == [name]
+    run(t)
+
+
+def test_question_selection_fields_follow_content_changes():
+    """Selection reads a small copy on the placement; it must track both halves of a question."""
+    async def t(db, mongo):
+        admin = await asyncpg.connect(os.environ["ADMIN_DATABASE_URL"])
+        try:
+            uid = await admin.fetchval(
+                "INSERT INTO questions (content_hash, content) VALUES ('t1', $1::jsonb) RETURNING uid",
+                '{"question": "long text", "answer": "a", "level": 2}')
+            await admin.execute(
+                "INSERT INTO placements (app_id, id, question_uid, course_id, meta) VALUES ('neet', 'q1', $1, 'c', $2::jsonb)",
+                uid, '{"id": "q1", "course_id": "c", "topic_id": "t"}')
+            fields = {"_id": 0, "id": 1, "answer": 1, "level": 1, "topic_id": 1}
+            with use_app("neet"):
+                got = await db.questions.find({"course_id": "c", "is_active": {"$ne": False}}, fields).to_list(None)
+                assert got == [{"id": "q1", "answer": "a", "level": 2, "topic_id": "t"}]
+                await admin.execute("UPDATE questions SET content = jsonb_set(content, '{answer}', '\"b\"') WHERE uid = $1", uid)
+                got = await db.questions.find({"course_id": "c"}, fields).to_list(None)
+                assert got[0]["answer"] == "b"
+                assert (await db.questions.find_one({"id": "q1"}))["question"] == "long text"
+        finally:
+            await admin.close()
     run(t)

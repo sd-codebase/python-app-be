@@ -45,6 +45,32 @@ DOC_TABLES = {
     "activity_devices": [_ix("device_id", unique=True)],
 }
 
+# The small fields test generation reads for every question of a course. A copy sits on each
+# placement (kept up to date by triggers), so choosing questions never opens the large content.
+PICK_FIELDS = ("id", "answer", "has_integer_answer", "type", "level", "subject_id", "chapter_id",
+               "topic_id", "course_id", "paragraph_id", "is_active")
+
+_PICK = """
+ALTER TABLE placements ADD COLUMN IF NOT EXISTS pick jsonb;
+CREATE OR REPLACE FUNCTION placement_pick() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    SELECT COALESCE(jsonb_object_agg(key, value), '{{}}'::jsonb) INTO NEW.pick
+    FROM jsonb_each((SELECT content FROM questions WHERE uid = NEW.question_uid) || NEW.meta)
+    WHERE key = ANY (ARRAY[{fields}]);
+    RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER placement_pick BEFORE INSERT OR UPDATE OF meta, question_uid ON placements
+    FOR EACH ROW EXECUTE FUNCTION placement_pick();
+CREATE OR REPLACE FUNCTION question_repick() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE placements SET meta = meta WHERE question_uid = NEW.uid;
+    RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER question_repick AFTER UPDATE OF content ON questions
+    FOR EACH ROW EXECUTE FUNCTION question_repick();
+UPDATE placements SET meta = meta WHERE pick IS NULL;
+""".format(fields=", ".join(f"'{f}'" for f in PICK_FIELDS))
+
 _RLS = """
 ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant ON {table};
@@ -87,7 +113,7 @@ CREATE OR REPLACE VIEW app_questions WITH (security_invoker = true) AS
     SELECT p.app_id, p.rowid, p.id, p.topic_id, p.chapter_id, p.subject_id, p.course_id,
            q.content || p.meta AS doc
     FROM placements p JOIN questions q ON q.uid = p.question_uid;
-""", _RLS.format(table="placements")]
+""", _PICK, _RLS.format(table="placements")]
     for table, indexes in DOC_TABLES.items():
         sql.append(f"""
 CREATE TABLE IF NOT EXISTS {table} (
