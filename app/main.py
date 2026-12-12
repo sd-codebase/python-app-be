@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
+from app.config import settings
 from app.database import connect_to_database, close_database
 from app.utils.app_context import AppContextMiddleware
 from app.utils.rate_limiter import limiter
@@ -71,10 +72,7 @@ app.add_middleware(AppContextMiddleware)
 # added last so it runs first: error responses carry CORS headers too
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://localhost:3050",
-    ],
+    allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
