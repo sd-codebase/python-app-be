@@ -51,7 +51,10 @@ def marking(question: dict) -> Dict[str, Any]:
         return {"marks": 4.0, "negative": 1.0, "scoring": None}
     if course in ("mht-cet-pcm", "mht-cet-pcb"):
         return {"marks": 1.0, "negative": 0.0, "scoring": None}
-    if course in ("mpsc-gs", "police-bharti"):
+    if course == "police-bharti":
+        # Written exam: 1 mark per question, no negative marking (same as its Subject Test and papers).
+        return {"marks": 1.0, "negative": 0.0, "scoring": None}
+    if course == "mpsc-gs":
         return {"marks": 2.0, "negative": 0.5, "scoring": None}
     return {"marks": 4.0, "negative": 1.0, "scoring": None}
 
