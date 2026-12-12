@@ -220,6 +220,23 @@ def _include(source: dict, target: dict, parts: list) -> None:
                 _include(item, out, rest)
 
 
+def uses_only(projection, filter_, sort, fields) -> bool:
+    """True when the wanted, filtered and sorted fields are all among `fields`."""
+    wanted = [k for k, v in (projection or {}).items() if k != "_id" and v]
+    if not wanted:
+        return False
+
+    def names(f):
+        for key, value in (f or {}).items():
+            if key in ("$or", "$and"):
+                for part in value:
+                    yield from names(part)
+            else:
+                yield key
+
+    return all(n in fields for n in [*wanted, *names(filter_), *(f for f, _ in sort or [])])
+
+
 def select_expression(projection) -> str:
     """For a plain "only these fields" projection, fetch just those keys from the database."""
     fields = [k for k, v in (projection or {}).items() if k != "_id" and v]
