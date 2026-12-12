@@ -1,0 +1,7 @@
+.env.compose
+__pycache__/
+.git
+venv/
+migration-data/
+resources-data/
+*.txt~
