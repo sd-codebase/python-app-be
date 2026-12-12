@@ -30,6 +30,20 @@ services:
       db:
         condition: service_healthy
 
+  # docker compose --env-file .env.compose run --rm import
+  import:
+    build: .
+    profiles: [tools]
+    command: python -m app.tools.import_content
+    environment:
+      SOURCE_MONGODB_URL: ${SOURCE_MONGODB_URL:-mongodb://host.docker.internal:27019}
+      ADMIN_DATABASE_URL: postgresql://owner:${DB_OWNER_PASSWORD}@db:5432/emt
+    volumes:
+      - ./app:/srv/app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   api:
     build: .
     env_file: .env.compose

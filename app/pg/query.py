@@ -200,3 +200,15 @@ def _include(source: dict, target: dict, parts: list) -> None:
         for item, out in zip(value, items):
             if isinstance(item, dict):
                 _include(item, out, rest)
+
+
+def select_expression(projection) -> str:
+    """For a plain "only these fields" projection, fetch just those keys from the database."""
+    fields = [k for k, v in (projection or {}).items() if k != "_id" and v]
+    if not fields or any("." in f for f in fields):
+        return "doc::text"
+    if projection.get("_id", 1):
+        fields.append("_id")
+    parts = [f"CASE WHEN doc ? '{_check(f)}' THEN jsonb_build_object('{f}', doc->'{f}') ELSE '{{}}'::jsonb END"
+             for f in fields]
+    return "(" + " || ".join(parts) + ")::text"

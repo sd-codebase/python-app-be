@@ -2,7 +2,6 @@ from app.routes.courses import router as courses_router
 from app.routes.subjects import router as subjects_router
 from app.routes.chapters import router as chapters_router
 from app.routes.topics import router as topics_router
-from app.routes.migration import router as migration_router
 from app.routes.auth import router as auth_router
 from app.routes.tests import router as user_tests_router
 from app.routes.set_tests import router as set_tests_router
@@ -25,7 +24,6 @@ __all__ = [
     "subjects_router",
     "chapters_router",
     "topics_router",
-    "migration_router",
     "auth_router",
     "user_tests_router",
     "set_tests_router",

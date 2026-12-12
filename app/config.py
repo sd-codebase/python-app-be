@@ -1,4 +1,15 @@
+import os
+
 from pydantic_settings import BaseSettings
+
+from app.tenant import current_app_id, current_app_id_or_none
+
+# Settings each app may override with APP_<APP_ID>_<NAME>, e.g. APP_NEET_JWT_SECRET_KEY
+PER_APP = {
+    "jwt_secret_key", "whatsapp_api_token", "whatsapp_phone_number_id", "whatsapp_app_name",
+    "whatsapp_contact_number", "whatsapp_template_name", "whatsapp_template_language",
+    "demo_whatsapp_number", "demo_otp",
+}
 
 
 class Settings(BaseSettings):
@@ -6,11 +17,7 @@ class Settings(BaseSettings):
     environment: str = "development"
 
     # Database
-    mongodb_url: str = "mongodb://localhost:27017"
-    database_name: str = "education_db"
-
-    # Migration
-    app_for: str = "jee-mains"
+    database_url: str = "postgresql://api@localhost:5433/emt"
 
     # JWT Settings
     jwt_secret_key: str = "your-secret-key-change-in-production"
@@ -49,6 +56,21 @@ class Settings(BaseSettings):
 
     class Config:
         env_file = ".env"
+        extra = "ignore"
+
+    @property
+    def database_name(self) -> str:
+        """Each app used to have its own database, and some rules are keyed by that name."""
+        return current_app_id()
+
+    def __getattribute__(self, name):
+        if name in PER_APP:
+            app_id = current_app_id_or_none()
+            if app_id:
+                value = os.environ.get(f"APP_{app_id}_{name}".upper().replace("-", "_"))
+                if value is not None:
+                    return value
+        return super().__getattribute__(name)
 
 
 settings = Settings()
