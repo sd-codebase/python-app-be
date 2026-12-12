@@ -83,9 +83,15 @@ class MinVersion(_Strict):
     ios: Optional[str] = Field(default=None, pattern=r"^\d+(\.\d+){0,2}$")
 
 
+class StoreUrl(_Strict):
+    android: Optional[HttpUrl] = None
+    ios: Optional[HttpUrl] = None
+
+
 class AppSettings(_Strict):
     min_version: MinVersion = Field(default_factory=MinVersion)
     update_message: Optional[str] = Field(default=None, max_length=200)
+    store_url: StoreUrl = Field(default_factory=StoreUrl)
 
 
 class SaveUiConfig(_Strict):

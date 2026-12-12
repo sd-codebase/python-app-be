@@ -18,6 +18,8 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str = "postgresql://api@localhost:5433/emt"
+    # browser addresses allowed to call the API from another origin (the admin panel)
+    cors_origins: str = "http://localhost:3000,http://localhost:3050"
 
     # JWT Settings
     jwt_secret_key: str = "your-secret-key-change-in-production"

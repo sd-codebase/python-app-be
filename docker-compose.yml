@@ -71,6 +71,7 @@ services:
     build: .
     env_file: .env.compose
     environment:
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:3050,http://127.0.0.1:5199}
       DATABASE_URL: postgresql://api:${DB_API_PASSWORD}@db:5432/emt
       ENVIRONMENT: development
       NOTIFICATION_MODE: development
