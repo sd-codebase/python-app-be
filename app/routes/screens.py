@@ -17,6 +17,7 @@ from app.database import get_database
 from app.dependencies import get_current_active_user, require_admin
 from app.models.response import APIResponse
 from app.routes import dpp, pyq, test_attempts
+from app.tenant import current_app_id
 from app.utils.rate_limiter import limiter
 
 router = APIRouter(tags=["screens"])
@@ -27,17 +28,21 @@ _NAME = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
 ELEMENTS = {"view", "text", "touch", "scroll", "icon", "gradient", "spinner", "ad", "sheet", "ring", "statusbar"}
 
 
-def validate(screen: Dict[str, Any], name: str) -> None:
+def validate(screen: Dict[str, Any], name: str, shared: Dict[str, Any] | None = None) -> None:
     """Raise ValueError when the engine could not paint this."""
     if screen.get("schema") != 1 or screen.get("screen") != name:
         raise ValueError("schema must be 1 and screen must match the name")
+    if name == "kit":
+        _validate_kit(screen)
+        return
     components = screen.get("components", {})
+    shared = shared or {}
 
     def walk(node: Any, where: str) -> None:
         if not isinstance(node, dict):
             raise ValueError(f"{where}: an element must be an object")
         if "use" in node:
-            if node["use"] not in components:
+            if node["use"] not in components and node["use"] not in shared:
                 raise ValueError(f"{where}: unknown component {node['use']}")
         elif node.get("type") not in ELEMENTS:
             raise ValueError(f"{where}: unknown type {node.get('type')}")
@@ -52,11 +57,25 @@ def validate(screen: Dict[str, Any], name: str) -> None:
             raise ValueError(f"data.{key}: only paths on our own server")
 
 
+def _validate_kit(kit: Dict[str, Any]) -> None:
+    """The kit is what all screens share: theme, text styles, icons, components."""
+    theme = kit.get("theme") or {}
+    if not all(isinstance(theme.get(k), dict) for k in ("light", "dark", "type", "streak")):
+        raise ValueError("theme needs light, dark, type and streak")
+    if not isinstance(kit.get("icons"), dict) or not isinstance(kit.get("components"), dict):
+        raise ValueError("icons and components must be objects")
+
+
 def _default(name: str) -> Dict[str, Any]:
     path = _DIR / f"{name}.json"
     if not _NAME.match(name) or not path.is_file():
         raise HTTPException(status_code=404, detail="Screen not found")
-    return json.loads(path.read_text(encoding="utf-8"))
+    screen = json.loads(path.read_text(encoding="utf-8"))
+    if name == "kit":
+        colors = json.loads((_DIR / "colors.json").read_text(encoding="utf-8"))[current_app_id()]
+        for mode in ("light", "dark"):
+            screen["theme"][mode] = {**screen["theme"][mode], **colors}
+    return screen
 
 
 async def _latest(db, name: str) -> dict | None:
@@ -110,7 +129,8 @@ async def save_screen(name: str, screen: Dict[str, Any], admin: dict = Depends(r
     default = _default(name)
     if screen:
         try:
-            validate(screen, name)
+            shared = {} if name == "kit" else (await _current(get_database(), "kit"))["screen"]["components"]
+            validate(screen, name, shared)
         except (ValueError, AttributeError, TypeError) as error:
             raise HTTPException(status_code=422, detail=str(error))
     row = await _publish(get_database(), name, screen or default, "saved" if screen else "default", admin["id"])
