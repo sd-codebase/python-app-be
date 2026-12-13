@@ -1,9 +1,9 @@
 """The result of a test, and the result of a paper or daily set: one layout, two sources."""
-from lib import (CENTER, announcements, card, empty, el, icon, loading, nav, t, text, touch, view, write)
+from lib import (CENTER, announcements, button, card, dialog, empty, el, icon, loading, nav, t, text, touch, use,
+                 view, write)
 
 SURFACE_CARD = {"backgroundColor": "$neutral.surface", "borderColor": "$neutral.border", "borderWidth": 1, "borderRadius": "$radius.xl"}
-STRIP = view({"position": "absolute", "top": 0, "left": 0, "right": 0, "height": "{{env.insetTop}}", "backgroundColor": "$brand.p", "zIndex": 50},
-             pointerEvents="none")
+STRIP = use("statusStrip")
 
 
 def pick(field):
@@ -103,12 +103,7 @@ def layout(close, review, title, extra):
                        pill("Close", "r-close", close)),
                   text(title, t("h1", fontSize=20, lineHeight=26), numberOfLines=2),
                   shadow="card")
-    review_button = touch(
-        {"minHeight": 52, "borderRadius": "$radius.pill", "paddingHorizontal": 20, "backgroundColor": "#2E7D32", "borderColor": "#2E7D32",
-         "borderWidth": 1, "alignItems": "center", "justifyContent": "center", "flexDirection": "row", "gap": 8, "alignSelf": "stretch", "opacity": 1},
-        text("Review Answers", ["$type.button", {"color": "#FFFFFF"}], numberOfLines=1, adjustsFontSizeToFit=True, minimumFontScale=0.75),
-        view(None, icon("r-arrowRight", 20, "#FFFFFF")),
-        onPress=review, activeOpacity=0.8, role="button", label="Review Answers", shadow="card")
+    review_button = button("Review Answers", review, "success")
     return view({"flex": 1, "backgroundColor": "$neutral.bg"},
                 el("statusbar", None, barStyle="light-content"), STRIP, header,
                 el("ad", None, containerStyle={"marginVertical": 8}), announcements(inset=False),
@@ -120,10 +115,7 @@ def layout(close, review, title, extra):
 
 def pending():
     """While loading, or when it could not be loaded: a plain bar with a back arrow."""
-    bar = view({"backgroundColor": "$neutral.surface", "paddingTop": "{{env.insetTop}}", "borderBottomWidth": 1, "borderBottomColor": "$neutral.border"},
-               view({"height": 56, "flexDirection": "row", "alignItems": "center", "paddingHorizontal": 8},
-                    touch({"width": 44, "height": 44, **CENTER}, icon("appbar-back", 24, "$neutral.text"), onPress={"type": "back"}, role="button", label="Back"),
-                    text("Result", t("h2", flex=1), numberOfLines=1)))
+    bar = use("appBar", title="Result")
     return view({"flex": 1, "backgroundColor": "$neutral.bg"},
                 el("statusbar", None, barStyle="{{env.isDark ? 'light-content' : 'dark-content'}}"), bar,
                 loading("Loading result...", if_="{{!status.r.failed}}"),
@@ -131,23 +123,17 @@ def pending():
                 if_="{{!r}}")
 
 
-rating = el("modal", None,
-    view({"flex": 1, **CENTER, "padding": 20, "backgroundColor": "rgba(15,23,42,0.56)"},
-         view({"width": "100%", "maxWidth": 400, "borderRadius": "$radius.xl", "padding": 24, "alignItems": "center", "backgroundColor": "$neutral.surface"},
-              view({"width": 60, "height": 60, "borderRadius": 30, **CENTER, "marginBottom": 16, "backgroundColor": "$brand.pTint"}, icon("star", 30, "$brand.pInk")),
-              text("Rate {{env.appName}}", t("h2", fontSize=20, lineHeight=26, textAlign="center", marginBottom=8)),
-              text("If this app is helping your preparation, a quick rating on Google Play helps other students find it. It only takes a moment.",
-                   t("body", "$neutral.textSecondary", fontSize=15, lineHeight=22, textAlign="center", marginBottom=20)),
-              touch({"minHeight": 48, "borderRadius": "$radius.pill", "paddingHorizontal": 20, "backgroundColor": "$brand.p", "borderColor": "$brand.p",
-                     "borderWidth": 1, **CENTER, "alignSelf": "stretch"},
-                    text("Rate now", ["$type.button", {"color": "#FFFFFF"}]),
-                    onPress=[{"type": "set", "key": "rating", "value": False}, {"type": "native", "name": "rateApp"}], role="button", label="Rate now", shadow="card"),
-              touch({"marginTop": 16, "paddingVertical": 4, "paddingHorizontal": 8},
-                    text("Skip for now", {"color": "$neutral.textSecondary", "fontSize": 12}),
-                    onPress=[{"type": "set", "key": "rating", "value": False}, {"type": "native", "name": "skipRating"}], role="button", label="Skip for now",
-                    hitSlop={"top": 12, "bottom": 12, "left": 12, "right": 12}),
-              shadow="float", role="alert")),
-    visible="{{state.rating}}", onClose=[{"type": "set", "key": "rating", "value": False}, {"type": "native", "name": "skipRating"}])
+SKIP = [{"type": "set", "key": "rating", "value": False}, {"type": "native", "name": "skipRating"}]
+rating = dialog(
+    "{{state.rating}}", SKIP,
+    view({"width": 60, "height": 60, "borderRadius": 30, **CENTER, "marginBottom": 16, "backgroundColor": "$brand.pTint"}, icon("star", 30, "$brand.pInk")),
+    text("Rate {{env.appName}}", t("h2", fontSize=20, lineHeight=26, textAlign="center", marginBottom=8)),
+    text("If this app is helping your preparation, a quick rating on Google Play helps other students find it. It only takes a moment.",
+         t("body", "$neutral.textSecondary", fontSize=15, lineHeight=22, textAlign="center", marginBottom=20)),
+    button("Rate now", [{"type": "set", "key": "rating", "value": False}, {"type": "native", "name": "rateApp"}]),
+    touch({"marginTop": 16, "paddingVertical": 4, "paddingHorizontal": 8},
+          text("Skip for now", {"color": "$neutral.textSecondary", "fontSize": 12}),
+          onPress=SKIP, role="button", label="Skip for now", hitSlop={"top": 12, "bottom": 12, "left": 12, "right": 12}))
 
 NOTES = {"source": "announcements", "screen": "result"}
 

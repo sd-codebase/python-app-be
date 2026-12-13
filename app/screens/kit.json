@@ -79,6 +79,16 @@
     "fontVariant": [
      "tabular-nums"
     ]
+   },
+   "cardTitle": {
+    "fontSize": 22,
+    "lineHeight": 28,
+    "fontWeight": "800"
+   },
+   "rowTitle": {
+    "fontSize": 16,
+    "lineHeight": 22,
+    "fontWeight": "800"
    }
   },
   "streak": {
@@ -1623,5 +1633,1429 @@
    ]
   }
  },
- "components": {}
+ "components": {
+  "card": {
+   "type": "view",
+   "style": [
+    {
+     "backgroundColor": "$neutral.surface",
+     "borderColor": "$neutral.border",
+     "borderWidth": 1,
+     "borderStyle": "solid",
+     "borderRadius": 22,
+     "padding": 16
+    },
+    "{{extra}}"
+   ],
+   "shadow": "card",
+   "label": "{{label}}",
+   "children": [
+    {
+     "type": "slot"
+    }
+   ],
+   "defaults": {
+    "extra": {},
+    "label": null
+   }
+  },
+  "pressCard": {
+   "type": "touch",
+   "style": [
+    {
+     "backgroundColor": "$neutral.surface",
+     "borderColor": "$neutral.border",
+     "borderWidth": 1,
+     "borderStyle": "solid",
+     "borderRadius": 22,
+     "padding": 16
+    },
+    "{{extra}}"
+   ],
+   "shadow": "card",
+   "onPress": "{{onPress}}",
+   "activeOpacity": 0.8,
+   "role": "button",
+   "label": "{{label}}",
+   "children": [
+    {
+     "type": "slot"
+    }
+   ],
+   "defaults": {
+    "extra": {},
+    "label": null,
+    "onPress": null
+   }
+  },
+  "chip": {
+   "type": "view",
+   "style": {
+    "alignSelf": "flex-start",
+    "backgroundColor": "{{bg}}",
+    "borderRadius": 999,
+    "paddingHorizontal": 9,
+    "paddingVertical": 3
+   },
+   "children": [
+    {
+     "type": "text",
+     "style": [
+      "$type.overline",
+      {
+       "color": "{{fg}}",
+       "fontWeight": "800"
+      }
+     ],
+     "text": "{{text}}"
+    }
+   ],
+   "defaults": {
+    "bg": "$brand.pTint",
+    "fg": "$brand.pInk"
+   }
+  },
+  "buttonPrimary": {
+   "type": "touch",
+   "style": [
+    {
+     "minHeight": 52,
+     "borderRadius": 999,
+     "paddingHorizontal": 20,
+     "backgroundColor": "$brand.p",
+     "borderColor": "$brand.p",
+     "borderWidth": 1,
+     "alignItems": "center",
+     "justifyContent": "center",
+     "flexDirection": "row",
+     "gap": 8,
+     "opacity": 1,
+     "alignSelf": "stretch"
+    },
+    "{{extra}}"
+   ],
+   "onPress": "{{busy ? null : onPress}}",
+   "activeOpacity": 0.8,
+   "role": "button",
+   "label": "{{label}}",
+   "shadow": "card",
+   "children": [
+    {
+     "type": "spinner",
+     "color": "#FFFFFF",
+     "size": "small",
+     "if": "{{busy}}"
+    },
+    {
+     "type": "text",
+     "style": [
+      "$type.button",
+      {
+       "color": "#FFFFFF"
+      }
+     ],
+     "text": "{{label}}",
+     "numberOfLines": 1,
+     "adjustsFontSizeToFit": true,
+     "minimumFontScale": 0.75
+    }
+   ],
+   "defaults": {
+    "busy": false,
+    "extra": {},
+    "onPress": null
+   }
+  },
+  "buttonSmall": {
+   "type": "touch",
+   "style": [
+    {
+     "minHeight": 44,
+     "borderRadius": 999,
+     "paddingHorizontal": 12,
+     "backgroundColor": "$brand.p",
+     "borderColor": "$brand.p",
+     "borderWidth": 1,
+     "alignItems": "center",
+     "justifyContent": "center",
+     "flexDirection": "row",
+     "gap": 8,
+     "opacity": 1
+    },
+    "{{extra}}"
+   ],
+   "onPress": "{{busy ? null : onPress}}",
+   "activeOpacity": 0.8,
+   "role": "button",
+   "label": "{{label}}",
+   "shadow": "card",
+   "children": [
+    {
+     "type": "spinner",
+     "color": "#FFFFFF",
+     "size": "small",
+     "if": "{{busy}}"
+    },
+    {
+     "type": "text",
+     "style": [
+      "$type.button",
+      {
+       "fontSize": 14
+      },
+      {
+       "color": "#FFFFFF"
+      }
+     ],
+     "text": "{{label}}",
+     "numberOfLines": 1,
+     "adjustsFontSizeToFit": true,
+     "minimumFontScale": 0.75
+    }
+   ],
+   "defaults": {
+    "busy": false,
+    "extra": {},
+    "onPress": null
+   }
+  },
+  "buttonSecondary": {
+   "type": "touch",
+   "style": [
+    {
+     "minHeight": 44,
+     "borderRadius": 999,
+     "paddingHorizontal": 12,
+     "backgroundColor": "$brand.pTint",
+     "borderColor": "transparent",
+     "borderWidth": 1,
+     "alignItems": "center",
+     "justifyContent": "center",
+     "flexDirection": "row",
+     "gap": 8,
+     "opacity": 1
+    },
+    "{{extra}}"
+   ],
+   "onPress": "{{busy ? null : onPress}}",
+   "activeOpacity": 0.8,
+   "role": "button",
+   "label": "{{label}}",
+   "children": [
+    {
+     "type": "spinner",
+     "color": "$brand.pInk",
+     "size": "small",
+     "if": "{{busy}}"
+    },
+    {
+     "type": "text",
+     "style": [
+      "$type.button",
+      {
+       "fontSize": 14
+      },
+      {
+       "color": "$brand.pInk"
+      }
+     ],
+     "text": "{{label}}",
+     "numberOfLines": 1,
+     "adjustsFontSizeToFit": true,
+     "minimumFontScale": 0.75
+    }
+   ],
+   "defaults": {
+    "busy": false,
+    "extra": {},
+    "onPress": null
+   }
+  },
+  "buttonSuccess": {
+   "type": "touch",
+   "style": [
+    {
+     "minHeight": 52,
+     "borderRadius": 999,
+     "paddingHorizontal": 20,
+     "backgroundColor": "#2E7D32",
+     "borderColor": "#2E7D32",
+     "borderWidth": 1,
+     "alignItems": "center",
+     "justifyContent": "center",
+     "flexDirection": "row",
+     "gap": 8,
+     "opacity": 1,
+     "alignSelf": "stretch"
+    },
+    "{{extra}}"
+   ],
+   "onPress": "{{busy ? null : onPress}}",
+   "activeOpacity": 0.8,
+   "role": "button",
+   "label": "{{label}}",
+   "shadow": "card",
+   "children": [
+    {
+     "type": "spinner",
+     "color": "#FFFFFF",
+     "size": "small",
+     "if": "{{busy}}"
+    },
+    {
+     "type": "text",
+     "style": [
+      "$type.button",
+      {
+       "color": "#FFFFFF"
+      }
+     ],
+     "text": "{{label}}",
+     "numberOfLines": 1,
+     "adjustsFontSizeToFit": true,
+     "minimumFontScale": 0.75
+    },
+    {
+     "type": "view",
+     "children": [
+      {
+       "type": "icon",
+       "name": "r-arrowRight",
+       "size": 20,
+       "color": "#FFFFFF"
+      }
+     ]
+    }
+   ],
+   "defaults": {
+    "busy": false,
+    "extra": {},
+    "onPress": null
+   }
+  },
+  "buttonOnHero": {
+   "type": "touch",
+   "style": [
+    {
+     "minHeight": 52,
+     "borderRadius": 999,
+     "paddingHorizontal": 20,
+     "backgroundColor": "{{env.isDark ? '$neutral.surface' : '#FFFFFF'}}",
+     "borderColor": "{{env.isDark ? '$neutral.border' : '#FFFFFF'}}",
+     "borderWidth": 1,
+     "alignItems": "center",
+     "justifyContent": "center",
+     "flexDirection": "row",
+     "gap": 8,
+     "opacity": 1,
+     "marginTop": 16,
+     "alignSelf": "stretch"
+    },
+    "{{extra}}"
+   ],
+   "onPress": "{{busy ? null : onPress}}",
+   "activeOpacity": 0.8,
+   "role": "button",
+   "label": "{{label}}",
+   "shadow": "card",
+   "children": [
+    {
+     "type": "spinner",
+     "color": "{{env.isDark ? '$brand.pInk' : '$brand.pInkOnWhite'}}",
+     "size": "small",
+     "if": "{{busy}}"
+    },
+    {
+     "type": "text",
+     "style": [
+      "$type.button",
+      {
+       "color": "{{env.isDark ? '$brand.pInk' : '$brand.pInkOnWhite'}}"
+      }
+     ],
+     "text": "{{label}}",
+     "numberOfLines": 1,
+     "adjustsFontSizeToFit": true,
+     "minimumFontScale": 0.75
+    },
+    {
+     "type": "view",
+     "children": [
+      {
+       "type": "icon",
+       "name": "PlayIcon",
+       "size": 18,
+       "color": "{{env.isDark ? '$brand.pInk' : '$brand.pInkOnWhite'}}"
+      }
+     ]
+    }
+   ],
+   "defaults": {
+    "busy": false,
+    "extra": {},
+    "onPress": null
+   }
+  },
+  "loading": {
+   "type": "view",
+   "style": {
+    "alignItems": "center",
+    "justifyContent": "center",
+    "gap": 12,
+    "paddingVertical": 32
+   },
+   "role": "progressbar",
+   "children": [
+    {
+     "type": "spinner",
+     "size": "large",
+     "color": "$brand.p"
+    },
+    {
+     "type": "text",
+     "style": [
+      "$type.body",
+      {
+       "color": "$neutral.textSecondary"
+      }
+     ],
+     "text": "{{message}}",
+     "if": "{{message}}"
+    }
+   ],
+   "defaults": {
+    "message": null
+   }
+  },
+  "emptyState": {
+   "type": "view",
+   "style": {
+    "alignItems": "center",
+    "paddingVertical": 32,
+    "paddingHorizontal": 24,
+    "gap": 8
+   },
+   "children": [
+    {
+     "type": "view",
+     "style": {
+      "width": 72,
+      "height": 72,
+      "borderRadius": 36,
+      "backgroundColor": "$brand.pTint",
+      "alignItems": "center",
+      "justifyContent": "center",
+      "marginBottom": 8
+     },
+     "children": [
+      {
+       "type": "icon",
+       "name": "{{icon}}",
+       "size": 32,
+       "color": "$brand.pInk"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "style": [
+      "$type.h2",
+      {
+       "color": "$neutral.text",
+       "textAlign": "center"
+      }
+     ],
+     "text": "{{title}}"
+    },
+    {
+     "type": "text",
+     "style": [
+      "$type.body",
+      {
+       "color": "$neutral.textSecondary",
+       "textAlign": "center"
+      }
+     ],
+     "text": "{{message}}",
+     "if": "{{message}}"
+    },
+    {
+     "type": "view",
+     "style": {
+      "marginTop": 12
+     },
+     "if": "{{action}}",
+     "children": [
+      {
+       "use": "buttonSmall",
+       "with": {
+        "label": "{{actionLabel}}",
+        "onPress": "{{action}}"
+       }
+      }
+     ]
+    }
+   ],
+   "defaults": {
+    "icon": "inbox",
+    "message": null,
+    "action": null,
+    "actionLabel": "Try again"
+   }
+  },
+  "header": {
+   "type": "view",
+   "style": {
+    "backgroundColor": "$brand.p",
+    "borderBottomLeftRadius": 34,
+    "borderBottomRightRadius": 34,
+    "zIndex": 1
+   },
+   "shadow": "raised",
+   "children": [
+    {
+     "type": "view",
+     "style": {
+      "borderBottomLeftRadius": 34,
+      "borderBottomRightRadius": 34,
+      "overflow": "hidden"
+     },
+     "children": [
+      {
+       "type": "gradient",
+       "from": "$brand.p",
+       "to": "$brand.pDark",
+       "glow": "$brand.s",
+       "statusBand": true
+      },
+      {
+       "type": "view",
+       "style": {
+        "paddingTop": "{{env.insetTop + 6}}",
+        "paddingHorizontal": 20,
+        "paddingBottom": 20
+       },
+       "children": [
+        {
+         "type": "view",
+         "style": {
+          "flexDirection": "row",
+          "alignItems": "center",
+          "gap": 10,
+          "minHeight": 44
+         },
+         "children": [
+          {
+           "type": "touch",
+           "style": {
+            "width": 44,
+            "height": 44,
+            "borderRadius": 22,
+            "backgroundColor": "rgba(255,255,255,0.18)",
+            "alignItems": "center",
+            "justifyContent": "center"
+           },
+           "onPress": {
+            "type": "back"
+           },
+           "activeOpacity": 0.8,
+           "role": "button",
+           "label": "Back",
+           "children": [
+            {
+             "type": "icon",
+             "name": "DChevronLeftIcon",
+             "size": 22,
+             "color": "#FFFFFF"
+            }
+           ]
+          },
+          {
+           "type": "text",
+           "style": [
+            "$type.h1",
+            {
+             "color": "#FFFFFF",
+             "flex": 1,
+             "fontSize": 20
+            }
+           ],
+           "text": "{{title}}",
+           "numberOfLines": 1
+          },
+          {
+           "type": "view",
+           "style": {
+            "backgroundColor": "#FFFFFF",
+            "borderRadius": 999,
+            "paddingHorizontal": 13,
+            "paddingVertical": 7
+           },
+           "if": "{{chip}}",
+           "children": [
+            {
+             "type": "text",
+             "style": [
+              "$type.caption",
+              {
+               "color": "$brand.pInkOnWhite",
+               "fontWeight": "700"
+              }
+             ],
+             "text": "{{chip}}",
+             "numberOfLines": 1
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "defaults": {
+    "chip": null
+   }
+  },
+  "appBar": {
+   "type": "view",
+   "style": {
+    "backgroundColor": "$neutral.surface",
+    "paddingTop": "{{env.insetTop}}",
+    "borderBottomWidth": 1,
+    "borderBottomColor": "$neutral.border"
+   },
+   "children": [
+    {
+     "type": "view",
+     "style": {
+      "height": 56,
+      "flexDirection": "row",
+      "alignItems": "center",
+      "paddingHorizontal": 8
+     },
+     "children": [
+      {
+       "type": "touch",
+       "style": {
+        "width": 44,
+        "height": 44,
+        "alignItems": "center",
+        "justifyContent": "center"
+       },
+       "onPress": "{{onBack}}",
+       "role": "button",
+       "label": "Back",
+       "children": [
+        {
+         "type": "icon",
+         "name": "appbar-back",
+         "size": 24,
+         "color": "$neutral.text"
+        }
+       ]
+      },
+      {
+       "type": "text",
+       "style": [
+        "$type.h2",
+        {
+         "color": "$neutral.text",
+         "flex": 1
+        }
+       ],
+       "text": "{{title}}",
+       "numberOfLines": 1
+      },
+      {
+       "type": "slot"
+      }
+     ]
+    }
+   ],
+   "defaults": {
+    "onBack": {
+     "type": "back"
+    }
+   }
+  },
+  "statusStrip": {
+   "type": "view",
+   "style": {
+    "position": "absolute",
+    "top": 0,
+    "left": 0,
+    "right": 0,
+    "height": "{{env.insetTop}}",
+    "backgroundColor": "$brand.p",
+    "zIndex": 50
+   },
+   "pointerEvents": "none"
+  },
+  "announcements": {
+   "type": "view",
+   "style": {
+    "gap": 6,
+    "marginBottom": 8,
+    "paddingHorizontal": "{{inset}}"
+   },
+   "if": "{{announcements.length > 0}}",
+   "children": [
+    {
+     "type": "view",
+     "style": {
+      "backgroundColor": "{{note.tone == 'warning' ? '$status.warning.bg' : note.tone == 'success' ? '$status.success.bg' : '$brand.pTint'}}",
+      "borderRadius": 16,
+      "borderLeftWidth": 4,
+      "borderLeftColor": "{{note.tone == 'warning' ? '$status.warning.solid' : note.tone == 'success' ? '$status.success.solid' : '$brand.p'}}",
+      "paddingVertical": 10,
+      "paddingLeft": 14,
+      "paddingRight": 8,
+      "flexDirection": "row",
+      "alignItems": "center",
+      "gap": 8
+     },
+     "for": "{{announcements}}",
+     "as": "note",
+     "children": [
+      {
+       "type": "text",
+       "style": {
+        "flex": 1,
+        "color": "{{note.tone == 'warning' ? '$status.warning.ink' : note.tone == 'success' ? '$status.success.ink' : '$brand.pInk'}}",
+        "fontSize": 13,
+        "lineHeight": 18,
+        "fontWeight": "600"
+       },
+       "text": "{{note.text}}"
+      },
+      {
+       "type": "touch",
+       "style": {
+        "minHeight": 36,
+        "justifyContent": "center",
+        "paddingHorizontal": 6
+       },
+       "if": "{{note.action}}",
+       "onPress": "{{note.action}}",
+       "role": "button",
+       "hitSlop": {
+        "top": 10,
+        "bottom": 10,
+        "left": 8,
+        "right": 8
+       },
+       "children": [
+        {
+         "type": "text",
+         "style": {
+          "color": "{{note.tone == 'warning' ? '$status.warning.ink' : note.tone == 'success' ? '$status.success.ink' : '$brand.pInk'}}",
+          "fontSize": 13,
+          "fontWeight": "800",
+          "textDecorationLine": "underline"
+         },
+         "text": "{{note.actionLabel}}"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "defaults": {
+    "inset": 20
+   }
+  },
+  "page": {
+   "type": "view",
+   "style": {
+    "flex": 1,
+    "backgroundColor": "$neutral.bg",
+    "paddingBottom": "{{env.insetBottom}}"
+   },
+   "children": [
+    {
+     "type": "statusbar",
+     "barStyle": "light-content"
+    },
+    {
+     "use": "header",
+     "with": {
+      "title": "{{title}}",
+      "chip": "{{chip}}"
+     }
+    },
+    {
+     "type": "ad",
+     "containerStyle": {
+      "marginVertical": 8
+     },
+     "if": "{{ad}}"
+    },
+    {
+     "type": "view",
+     "style": {
+      "height": 8
+     },
+     "if": "{{!ad}}"
+    },
+    {
+     "use": "announcements",
+     "with": {},
+     "if": "{{banners}}"
+    },
+    {
+     "type": "slot"
+    }
+   ],
+   "defaults": {
+    "chip": null,
+    "banners": false,
+    "ad": true
+   }
+  },
+  "bottomBar": {
+   "type": "view",
+   "style": {
+    "paddingHorizontal": 16,
+    "paddingTop": 12,
+    "borderTopLeftRadius": 24,
+    "borderTopRightRadius": 24,
+    "backgroundColor": "$neutral.surface",
+    "paddingBottom": 16
+   },
+   "shadow": "float",
+   "children": [
+    {
+     "type": "slot"
+    }
+   ]
+  },
+  "keyValueRow": {
+   "type": "view",
+   "style": {
+    "flexDirection": "row",
+    "justifyContent": "space-between",
+    "alignItems": "center",
+    "gap": 12,
+    "paddingVertical": 12,
+    "borderTopWidth": "{{env.hairline}}",
+    "borderTopColor": "$neutral.border",
+    "marginTop": "{{top}}"
+   },
+   "children": [
+    {
+     "type": "text",
+     "style": [
+      "$type.body",
+      {
+       "color": "$neutral.textSecondary"
+      }
+     ],
+     "text": "{{label}}"
+    },
+    {
+     "type": "text",
+     "style": [
+      "$type.title",
+      {
+       "color": "$neutral.text",
+       "flexShrink": 1,
+       "textAlign": "right"
+      }
+     ],
+     "text": "{{value}}"
+    }
+   ],
+   "defaults": {
+    "top": 0
+   }
+  },
+  "dialog": {
+   "type": "modal",
+   "visible": "{{visible}}",
+   "onClose": "{{onClose}}",
+   "children": [
+    {
+     "type": "view",
+     "style": {
+      "flex": 1,
+      "alignItems": "center",
+      "justifyContent": "center",
+      "padding": 20,
+      "backgroundColor": "rgba(15,23,42,0.56)"
+     },
+     "children": [
+      {
+       "type": "view",
+       "style": {
+        "width": "100%",
+        "maxWidth": 400,
+        "borderRadius": "$radius.xl",
+        "padding": 24,
+        "alignItems": "center",
+        "backgroundColor": "$neutral.surface"
+       },
+       "shadow": "float",
+       "role": "alert",
+       "children": [
+        {
+         "type": "slot"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "introHeading": {
+   "type": "view",
+   "children": [
+    {
+     "type": "text",
+     "style": [
+      "$type.h2",
+      {
+       "color": "$neutral.text"
+      }
+     ],
+     "text": "{{title}}"
+    },
+    {
+     "type": "text",
+     "style": [
+      "$type.body",
+      {
+       "color": "$neutral.textSecondary",
+       "marginTop": 4,
+       "marginBottom": 12
+      }
+     ],
+     "text": "{{subtitle}}"
+    }
+   ],
+   "defaults": {
+    "title": "Ready to start"
+   }
+  },
+  "sectionHeader": {
+   "type": "view",
+   "style": {
+    "flexDirection": "row",
+    "alignItems": "center",
+    "justifyContent": "space-between",
+    "minHeight": 44,
+    "marginBottom": 4
+   },
+   "children": [
+    {
+     "type": "text",
+     "style": [
+      "$type.h2",
+      {
+       "color": "$neutral.text"
+      }
+     ],
+     "text": "{{title}}"
+    },
+    {
+     "type": "touch",
+     "style": {
+      "minHeight": 44,
+      "justifyContent": "center",
+      "paddingLeft": 12
+     },
+     "if": "{{actionLabel}}",
+     "onPress": "{{action}}",
+     "activeOpacity": 0.7,
+     "role": "button",
+     "children": [
+      {
+       "type": "text",
+       "style": {
+        "color": "$brand.pInk",
+        "fontSize": 14,
+        "fontWeight": "700"
+       },
+       "text": "{{actionLabel}}"
+      }
+     ]
+    }
+   ],
+   "defaults": {
+    "actionLabel": null,
+    "action": null
+   }
+  },
+  "practiceRow": {
+   "type": "touch",
+   "style": {
+    "backgroundColor": "$neutral.surface",
+    "borderColor": "$neutral.border",
+    "borderWidth": 1,
+    "borderStyle": "solid",
+    "borderRadius": 22,
+    "padding": 10,
+    "marginBottom": 10
+   },
+   "shadow": "card",
+   "onPress": "{{action}}",
+   "activeOpacity": 0.8,
+   "role": "button",
+   "label": "{{title}}. {{subtitle}}{{chip ? '. ' + chip : ''}}",
+   "children": [
+    {
+     "type": "view",
+     "style": {
+      "flexDirection": "row",
+      "alignItems": "center",
+      "gap": 12
+     },
+     "children": [
+      {
+       "type": "view",
+       "style": {
+        "width": 44,
+        "height": 44,
+        "borderRadius": 22,
+        "backgroundColor": "$brand.pTint",
+        "alignItems": "center",
+        "justifyContent": "center"
+       },
+       "children": [
+        {
+         "type": "icon",
+         "name": "{{icon}}",
+         "size": 24,
+         "color": "$brand.pInk"
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "style": {
+        "flex": 1,
+        "minWidth": 0
+       },
+       "children": [
+        {
+         "type": "text",
+         "style": {
+          "fontSize": 15,
+          "lineHeight": 20,
+          "fontWeight": "800",
+          "marginTop": 0,
+          "color": "$neutral.text"
+         },
+         "text": "{{title}}"
+        },
+        {
+         "type": "text",
+         "style": [
+          "$type.overline",
+          {
+           "fontSize": 10,
+           "letterSpacing": 0.5,
+           "marginTop": 3,
+           "color": "$neutral.textSecondary"
+          }
+         ],
+         "text": "{{subtitle}}"
+        }
+       ]
+      },
+      {
+       "use": "chip",
+       "with": {
+        "text": "{{chip}}"
+       },
+       "if": "{{chip}}"
+      },
+      {
+       "type": "text",
+       "style": {
+        "fontSize": 22,
+        "lineHeight": 24,
+        "fontWeight": "600",
+        "color": "$brand.pInk"
+       },
+       "text": "›",
+       "if": "{{!chip}}"
+      }
+     ]
+    }
+   ],
+   "defaults": {
+    "chip": null
+   }
+  },
+  "activityCard": {
+   "type": "view",
+   "style": {
+    "flexDirection": "row",
+    "gap": 10,
+    "alignItems": "flex-start",
+    "borderRadius": 22,
+    "borderWidth": 1,
+    "padding": 14,
+    "marginBottom": 10,
+    "backgroundColor": "$neutral.surface",
+    "borderColor": "$neutral.border"
+   },
+   "shadow": "card",
+   "vars": {
+    "practiceResult": {
+     "type": "navigate",
+     "screen": "PracticeResult",
+     "params": {
+      "kind": "{{card.kind}}",
+      "attemptId": "{{card.id}}"
+     }
+    },
+    "testAnalysis": {
+     "type": "navigate",
+     "screen": "Analysis",
+     "params": {
+      "attemptId": "{{card.id}}"
+     }
+    },
+    "practiceReview": {
+     "type": "navigate",
+     "screen": "PracticeReview",
+     "params": {
+      "kind": "{{card.kind}}",
+      "attemptId": "{{card.id}}"
+     }
+    },
+    "testReview": {
+     "type": "navigate",
+     "screen": "Review",
+     "params": {
+      "attemptId": "{{card.id}}"
+     }
+    }
+   },
+   "children": [
+    {
+     "type": "view",
+     "style": {
+      "borderWidth": 4,
+      "alignItems": "center",
+      "justifyContent": "center",
+      "marginTop": 2,
+      "width": 56,
+      "height": 56,
+      "borderRadius": 28,
+      "borderColor": "{{card.band == 'none' ? '$neutral.border' : card.band == 'ok' ? '$status.success.solid' : card.band == 'warn' ? '$status.warning.solid' : '$status.error.solid'}}",
+      "backgroundColor": "{{card.band == 'none' ? '$neutral.tintGray' : card.band == 'ok' ? '$status.success.bg' : card.band == 'warn' ? '$status.warning.bg' : '$status.error.bg'}}"
+     },
+     "accessible": true,
+     "role": "image",
+     "label": "Score {{card.score}}/{{card.max}}",
+     "children": [
+      {
+       "type": "text",
+       "style": [
+        "$type.numeral",
+        {
+         "fontSize": "{{card.scoreSize}}",
+         "lineHeight": "{{card.scoreSize + 1}}",
+         "fontWeight": "800",
+         "color": "{{card.band == 'none' ? '$neutral.text' : card.band == 'ok' ? '$status.success.ink' : card.band == 'warn' ? '$status.warning.ink' : '$status.error.ink'}}"
+        }
+       ],
+       "text": "{{card.score}}",
+       "numberOfLines": 1
+      },
+      {
+       "type": "text",
+       "style": [
+        "$type.numeral",
+        {
+         "fontSize": 10,
+         "lineHeight": 11,
+         "fontWeight": "700",
+         "marginTop": 2,
+         "color": "$neutral.textSecondary"
+        }
+       ],
+       "text": "/{{card.max}}",
+       "numberOfLines": 1
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "style": {
+      "flex": 1,
+      "minWidth": 0
+     },
+     "children": [
+      {
+       "type": "text",
+       "style": [
+        "$type.title",
+        {
+         "color": "$neutral.text"
+        }
+       ],
+       "text": "{{card.title}}",
+       "numberOfLines": 1,
+       "ellipsizeMode": "tail"
+      },
+      {
+       "type": "view",
+       "style": {
+        "flexDirection": "row",
+        "alignItems": "center",
+        "flexWrap": "nowrap",
+        "marginTop": 6,
+        "gap": 8
+       },
+       "children": [
+        {
+         "use": "chip",
+         "with": {
+          "text": "{{card.typeLabel}}"
+         }
+        },
+        {
+         "type": "view",
+         "style": [
+          {
+           "flexDirection": "row",
+           "alignItems": "center",
+           "gap": 3,
+           "flexShrink": 0
+          }
+         ],
+         "accessible": true,
+         "label": "Completed {{card.submittedAt | ago}}",
+         "children": [
+          {
+           "type": "icon",
+           "name": "DCalendarIcon",
+           "size": 12,
+           "color": "$brand.pInk"
+          },
+          {
+           "type": "text",
+           "style": [
+            "$type.caption",
+            {
+             "color": "$neutral.textSecondary",
+             "fontWeight": "500"
+            }
+           ],
+           "text": "{{card.submittedAt | ago}}",
+           "numberOfLines": 1
+          }
+         ]
+        },
+        {
+         "type": "view",
+         "style": [
+          {
+           "flexDirection": "row",
+           "alignItems": "center",
+           "gap": 3,
+           "flexShrink": 0
+          },
+          {
+           "flexShrink": 1,
+           "minWidth": 0
+          }
+         ],
+         "accessible": true,
+         "label": "Time taken {{card.duration}}",
+         "if": "{{card.duration != null}}",
+         "children": [
+          {
+           "type": "icon",
+           "name": "DClockIcon",
+           "size": 12,
+           "color": "$brand.pInk"
+          },
+          {
+           "type": "text",
+           "style": [
+            "$type.caption",
+            {
+             "color": "$neutral.textSecondary",
+             "fontWeight": "500"
+            },
+            {
+             "flexShrink": 1
+            }
+           ],
+           "text": "{{card.duration}}",
+           "numberOfLines": 1
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "style": {
+        "flexDirection": "row",
+        "alignItems": "center",
+        "justifyContent": "space-between",
+        "marginTop": 12
+       },
+       "children": [
+        {
+         "type": "view",
+         "style": {
+          "flexDirection": "row",
+          "borderRadius": 999,
+          "overflow": "hidden",
+          "alignSelf": "flex-start"
+         },
+         "accessible": true,
+         "label": "{{card.correct}} correct, {{card.wrong}} wrong, {{card.skipped}} skipped",
+         "children": [
+          {
+           "type": "view",
+           "style": {
+            "backgroundColor": "$status.success.bg",
+            "paddingHorizontal": 8,
+            "paddingVertical": 2,
+            "minWidth": 28,
+            "alignItems": "center"
+           },
+           "children": [
+            {
+             "type": "text",
+             "style": [
+              "$type.numeral",
+              {
+               "fontSize": 12,
+               "lineHeight": 18,
+               "fontWeight": "800",
+               "color": "$status.success.ink"
+              }
+             ],
+             "text": "{{card.correct}}"
+            }
+           ]
+          },
+          {
+           "type": "view",
+           "style": {
+            "backgroundColor": "$status.error.bg",
+            "paddingHorizontal": 8,
+            "paddingVertical": 2,
+            "minWidth": 28,
+            "alignItems": "center"
+           },
+           "children": [
+            {
+             "type": "text",
+             "style": [
+              "$type.numeral",
+              {
+               "fontSize": 12,
+               "lineHeight": 18,
+               "fontWeight": "800",
+               "color": "$status.error.ink"
+              }
+             ],
+             "text": "{{card.wrong}}"
+            }
+           ]
+          },
+          {
+           "type": "view",
+           "style": {
+            "backgroundColor": "$neutral.tintGray",
+            "paddingHorizontal": 8,
+            "paddingVertical": 2,
+            "minWidth": 28,
+            "alignItems": "center"
+           },
+           "children": [
+            {
+             "type": "text",
+             "style": [
+              "$type.numeral",
+              {
+               "fontSize": 12,
+               "lineHeight": 18,
+               "fontWeight": "800",
+               "color": "$neutral.textSecondary"
+              }
+             ],
+             "text": "{{card.skipped}}"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "view",
+         "style": {
+          "flexDirection": "row",
+          "alignItems": "center",
+          "justifyContent": "flex-end",
+          "gap": 6
+         },
+         "children": [
+          {
+           "type": "touch",
+           "style": {
+            "width": 40,
+            "height": 40,
+            "borderRadius": 20,
+            "alignItems": "center",
+            "justifyContent": "center",
+            "backgroundColor": "$brand.pTint"
+           },
+           "onPress": "{{card.kind ? practiceResult : testAnalysis}}",
+           "label": "Analysis",
+           "role": "button",
+           "pressedOpacity": 0.7,
+           "hitSlop": 4,
+           "children": [
+            {
+             "type": "icon",
+             "name": "AnalysisIcon",
+             "size": 20,
+             "color": "$brand.pInk"
+            }
+           ]
+          },
+          {
+           "type": "touch",
+           "style": {
+            "width": 40,
+            "height": 40,
+            "borderRadius": 20,
+            "alignItems": "center",
+            "justifyContent": "center",
+            "backgroundColor": "$brand.p"
+           },
+           "onPress": "{{card.kind ? practiceReview : testReview}}",
+           "label": "Review",
+           "role": "button",
+           "pressedOpacity": 0.7,
+           "hitSlop": 4,
+           "children": [
+            {
+             "type": "icon",
+             "name": "EyeIcon",
+             "size": 22,
+             "color": "#FFFFFF"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
 }

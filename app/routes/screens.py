@@ -17,7 +17,7 @@ from app.database import get_database
 from app.dependencies import get_current_active_user, require_admin
 from app.models.response import APIResponse
 from app.routes import dpp, pyq, test_attempts
-from app.tenant import current_app_id
+from app.tenant import current_app_id, use_app
 from app.utils.rate_limiter import limiter
 
 router = APIRouter(tags=["screens"])
@@ -25,7 +25,7 @@ router = APIRouter(tags=["screens"])
 _DIR = Path(__file__).resolve().parent.parent / "screens"
 _NAME = re.compile(r"^[a-z][A-Za-z0-9_]{0,40}$")
 # what the engine in the apps can paint; an app ignores a type it does not know
-ELEMENTS = {"view", "text", "touch", "scroll", "icon", "gradient", "spinner", "ad", "sheet", "ring", "statusbar", "gauge", "modal"}
+ELEMENTS = {"view", "text", "touch", "scroll", "icon", "gradient", "spinner", "ad", "sheet", "ring", "statusbar", "gauge", "modal", "slot"}
 
 
 def validate(screen: Dict[str, Any], name: str, shared: Dict[str, Any] | None = None) -> None:
@@ -115,10 +115,21 @@ async def _current(db, name: str) -> dict:
     return last
 
 
+def _complete_kit(kit: dict) -> dict:
+    """A kit saved earlier may lack a component, icon or text style that a newer screen uses:
+    the shipped ones fill the gaps, and everything saved wins."""
+    default = _default("kit")
+    return {**kit,
+            "components": {**default["components"], **kit["components"]},
+            "icons": {**default["icons"], **kit["icons"]},
+            "theme": {**kit["theme"], "type": {**default["theme"]["type"], **kit["theme"]["type"]}}}
+
+
 @router.get("/public/screens/{name}", response_model=APIResponse[Dict[str, Any]])
 @limiter.limit("240/minute")
 async def get_screen(request: Request, name: str):
-    return APIResponse(message="OK", data=(await _current(get_database(), name))["screen"])
+    screen = (await _current(get_database(), name))["screen"]
+    return APIResponse(message="OK", data=_complete_kit(screen) if name == "kit" else screen)
 
 
 @router.get("/admin/screens/{name}/versions", response_model=APIResponse[list])
@@ -130,8 +141,10 @@ async def screen_versions(name: str, admin: dict = Depends(require_admin)):
 
 
 @router.put("/admin/screens/{name}", response_model=APIResponse[Dict[str, Any]])
-async def save_screen(name: str, screen: Dict[str, Any], admin: dict = Depends(require_admin)):
-    """Publish a new layout for this app. An empty object goes back to the default."""
+async def save_screen(name: str, screen: Dict[str, Any], all_apps: bool = False,
+                      admin: dict = Depends(require_admin)):
+    """Publish a new layout for this app, or with all_apps=true for every app. An empty object goes
+    back to the default."""
     default = _default(name)
     if screen:
         try:
@@ -141,8 +154,19 @@ async def save_screen(name: str, screen: Dict[str, Any], admin: dict = Depends(r
             raise HTTPException(status_code=422, detail=str(error))
     elif default is None:
         raise HTTPException(status_code=404, detail="This screen has no default to go back to")
-    row = await _publish(get_database(), name, screen or default, "saved" if screen else "default", admin["id"])
-    return APIResponse(message="Saved", data={"version": row["version"]})
+    versions = {}
+    home = current_app_id()
+    for app_id in (json.loads((_DIR / "colors.json").read_text(encoding="utf-8")) if all_apps else [home]):
+        with use_app(app_id):
+            # each app keeps its own default (the kit's colours differ per app)
+            content = screen or _default(name)
+            if screen and name == "kit" and app_id != home:
+                colors = json.loads((_DIR / "colors.json").read_text(encoding="utf-8"))[app_id]
+                theme = {**screen["theme"], **{m: {**screen["theme"][m], **colors} for m in ("light", "dark")}}
+                content = {**screen, "theme": theme}
+            row = await _publish(get_database(), name, content, "saved" if screen else "default", admin["id"])
+            versions[app_id] = row["version"]
+    return APIResponse(message="Saved", data={"version": versions[home], "versions": versions})
 
 
 @router.post("/admin/screens/{name}/versions/{version}/publish", response_model=APIResponse[Dict[str, Any]])

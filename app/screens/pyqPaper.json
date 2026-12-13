@@ -23,269 +23,33 @@
   }
  },
  "root": {
-  "type": "view",
-  "style": {
-   "flex": 1,
-   "backgroundColor": "$neutral.bg",
-   "paddingBottom": "{{env.insetBottom}}"
+  "use": "page",
+  "with": {
+   "title": "Previous Year Papers",
+   "chip": "{{env.examLabel}}",
+   "banners": false,
+   "ad": true
   },
   "children": [
    {
-    "type": "statusbar",
-    "barStyle": "light-content"
-   },
-   {
-    "type": "view",
-    "style": {
-     "backgroundColor": "$brand.p",
-     "borderBottomLeftRadius": 34,
-     "borderBottomRightRadius": 34,
-     "zIndex": 1
+    "use": "loading",
+    "with": {
+     "message": "Loading paper..."
     },
-    "shadow": "raised",
-    "children": [
-     {
-      "type": "view",
-      "style": {
-       "borderBottomLeftRadius": 34,
-       "borderBottomRightRadius": 34,
-       "overflow": "hidden"
-      },
-      "children": [
-       {
-        "type": "gradient",
-        "from": "$brand.p",
-        "to": "$brand.pDark",
-        "glow": "$brand.s",
-        "statusBand": true
-       },
-       {
-        "type": "view",
-        "style": {
-         "paddingTop": "{{env.insetTop + 6}}",
-         "paddingHorizontal": 20,
-         "paddingBottom": 20
-        },
-        "children": [
-         {
-          "type": "view",
-          "style": {
-           "flexDirection": "row",
-           "alignItems": "center",
-           "gap": 10,
-           "minHeight": 44
-          },
-          "children": [
-           {
-            "type": "touch",
-            "style": {
-             "width": 44,
-             "height": 44,
-             "borderRadius": 22,
-             "backgroundColor": "rgba(255,255,255,0.18)",
-             "alignItems": "center",
-             "justifyContent": "center"
-            },
-            "onPress": {
-             "type": "back"
-            },
-            "activeOpacity": 0.8,
-            "role": "button",
-            "label": "Back",
-            "children": [
-             {
-              "type": "icon",
-              "name": "DChevronLeftIcon",
-              "size": 22,
-              "color": "#FFFFFF"
-             }
-            ]
-           },
-           {
-            "type": "text",
-            "style": [
-             "$type.h1",
-             {
-              "color": "#FFFFFF",
-              "flex": 1,
-              "fontSize": 20
-             }
-            ],
-            "text": "Previous Year Papers",
-            "numberOfLines": 1
-           },
-           {
-            "type": "view",
-            "style": {
-             "backgroundColor": "#FFFFFF",
-             "borderRadius": 999,
-             "paddingHorizontal": 13,
-             "paddingVertical": 7
-            },
-            "if": "{{env.examLabel}}",
-            "children": [
-             {
-              "type": "text",
-              "style": [
-               "$type.caption",
-               {
-                "color": "$brand.pInkOnWhite",
-                "fontWeight": "700"
-               }
-              ],
-              "text": "{{env.examLabel}}",
-              "numberOfLines": 1
-             }
-            ]
-           }
-          ]
-         }
-        ]
-       }
-      ]
-     }
-    ]
+    "if": "{{!paper && !status.paper.failed}}"
    },
    {
-    "type": "ad",
-    "containerStyle": {
-     "marginVertical": 8
-    }
-   },
-   {
-    "type": "view",
-    "style": {
-     "alignItems": "center",
-     "justifyContent": "center",
-     "gap": 12,
-     "paddingVertical": 32
+    "use": "emptyState",
+    "with": {
+     "title": "Couldn't load this paper",
+     "message": "Check your connection and try again.",
+     "action": {
+      "type": "reload",
+      "source": "paper"
+     },
+     "icon": "inbox"
     },
-    "role": "progressbar",
-    "if": "{{!paper && !status.paper.failed}}",
-    "children": [
-     {
-      "type": "spinner",
-      "size": "large",
-      "color": "$brand.p"
-     },
-     {
-      "type": "text",
-      "style": [
-       "$type.body",
-       {
-        "color": "$neutral.textSecondary"
-       }
-      ],
-      "text": "Loading paper..."
-     }
-    ]
-   },
-   {
-    "type": "view",
-    "style": {
-     "alignItems": "center",
-     "paddingVertical": 32,
-     "paddingHorizontal": 24,
-     "gap": 8
-    },
-    "if": "{{!paper && status.paper.failed}}",
-    "children": [
-     {
-      "type": "view",
-      "style": {
-       "width": 72,
-       "height": 72,
-       "borderRadius": 36,
-       "backgroundColor": "$brand.pTint",
-       "alignItems": "center",
-       "justifyContent": "center",
-       "marginBottom": 8
-      },
-      "children": [
-       {
-        "type": "icon",
-        "name": "inbox",
-        "size": 32,
-        "color": "$brand.pInk"
-       }
-      ]
-     },
-     {
-      "type": "text",
-      "style": [
-       "$type.h2",
-       {
-        "color": "$neutral.text",
-        "textAlign": "center"
-       }
-      ],
-      "text": "Couldn't load this paper"
-     },
-     {
-      "type": "text",
-      "style": [
-       "$type.body",
-       {
-        "color": "$neutral.textSecondary",
-        "textAlign": "center"
-       }
-      ],
-      "text": "Check your connection and try again."
-     },
-     {
-      "type": "view",
-      "style": {
-       "marginTop": 12
-      },
-      "children": [
-       {
-        "type": "touch",
-        "style": [
-         {
-          "minHeight": 44,
-          "borderRadius": 999,
-          "paddingHorizontal": 12,
-          "backgroundColor": "$brand.p",
-          "borderColor": "$brand.p",
-          "borderWidth": 1,
-          "alignItems": "center",
-          "justifyContent": "center",
-          "flexDirection": "row",
-          "gap": 8,
-          "opacity": 1
-         },
-         {}
-        ],
-        "onPress": {
-         "type": "reload",
-         "source": "paper"
-        },
-        "activeOpacity": 0.8,
-        "role": "button",
-        "label": "Try again",
-        "shadow": "card",
-        "children": [
-         {
-          "type": "text",
-          "style": [
-           "$type.button",
-           {
-            "fontSize": 14
-           },
-           {
-            "color": "#FFFFFF"
-           }
-          ],
-          "text": "Try again",
-          "numberOfLines": 1,
-          "adjustsFontSizeToFit": true,
-          "minimumFontScale": 0.75
-         }
-        ]
-       }
-      ]
-     }
-    ]
+    "if": "{{!paper && status.paper.failed}}"
    },
    {
     "type": "scroll",
@@ -296,41 +60,16 @@
     "if": "{{paper}}",
     "children": [
      {
-      "type": "text",
-      "style": [
-       "$type.h2",
-       {
-        "color": "$neutral.text"
-       }
-      ],
-      "text": "Ready to start"
+      "use": "introHeading",
+      "with": {
+       "subtitle": "Check the details, then start an attempt."
+      }
      },
      {
-      "type": "text",
-      "style": [
-       "$type.body",
-       {
-        "color": "$neutral.textSecondary",
-        "marginTop": 4,
-        "marginBottom": 12
-       }
-      ],
-      "text": "Check the details, then start an attempt."
-     },
-     {
-      "type": "view",
-      "style": [
-       {
-        "backgroundColor": "$neutral.surface",
-        "borderColor": "$neutral.border",
-        "borderWidth": 1,
-        "borderStyle": "solid",
-        "borderRadius": 22,
-        "padding": 16
-       },
-       {}
-      ],
-      "shadow": "card",
+      "use": "card",
+      "with": {
+       "extra": {}
+      },
       "children": [
        {
         "type": "view",
@@ -339,305 +78,91 @@
         },
         "children": [
          {
-          "type": "view",
-          "style": {
-           "alignSelf": "flex-start",
-           "backgroundColor": "$brand.pTint",
-           "borderRadius": 999,
-           "paddingHorizontal": 9,
-           "paddingVertical": 3
-          },
-          "children": [
-           {
-            "type": "text",
-            "style": [
-             "$type.overline",
-             {
-              "color": "$brand.pInk",
-              "fontWeight": "800"
-             }
-            ],
-            "text": "PAPER"
-           }
-          ]
+          "use": "chip",
+          "with": {
+           "text": "PAPER",
+           "bg": "$brand.pTint",
+           "fg": "$brand.pInk"
+          }
          }
         ]
        },
        {
         "type": "text",
-        "style": {
-         "fontSize": 22,
-         "lineHeight": 28,
-         "fontWeight": "800",
-         "marginTop": 10,
-         "color": "$neutral.text"
-        },
+        "style": [
+         "$type.cardTitle",
+         {
+          "color": "$neutral.text",
+          "marginTop": 10
+         }
+        ],
         "text": "{{paper.title}}"
        },
        {
-        "type": "view",
-        "style": [
-         {
-          "flexDirection": "row",
-          "justifyContent": "space-between",
-          "alignItems": "center",
-          "gap": 12,
-          "paddingVertical": 12,
-          "borderTopWidth": "{{env.hairline}}",
-          "borderTopColor": "$neutral.border"
-         },
-         {
-          "marginTop": 8
-         }
-        ],
-        "if": "{{paper.exam_date}}",
-        "children": [
-         {
-          "type": "text",
-          "style": [
-           "$type.body",
-           {
-            "color": "$neutral.textSecondary"
-           }
-          ],
-          "text": "Date"
-         },
-         {
-          "type": "text",
-          "style": [
-           "$type.title",
-           {
-            "color": "$neutral.text",
-            "flexShrink": 1,
-            "textAlign": "right"
-           }
-          ],
-          "text": "{{paper.exam_date | date}}"
-         }
-        ]
+        "use": "keyValueRow",
+        "with": {
+         "label": "Date",
+         "value": "{{paper.exam_date | date}}",
+         "top": 8
+        },
+        "if": "{{paper.exam_date}}"
        },
        {
         "type": "view",
         "if": "{{!paper.exam_date}}",
         "children": [
          {
-          "type": "view",
-          "style": [
-           {
-            "flexDirection": "row",
-            "justifyContent": "space-between",
-            "alignItems": "center",
-            "gap": 12,
-            "paddingVertical": 12,
-            "borderTopWidth": "{{env.hairline}}",
-            "borderTopColor": "$neutral.border"
-           },
-           {
-            "marginTop": 8
-           }
-          ],
-          "children": [
-           {
-            "type": "text",
-            "style": [
-             "$type.body",
-             {
-              "color": "$neutral.textSecondary"
-             }
-            ],
-            "text": "Duration"
-           },
-           {
-            "type": "text",
-            "style": [
-             "$type.title",
-             {
-              "color": "$neutral.text",
-              "flexShrink": 1,
-              "textAlign": "right"
-             }
-            ],
-            "text": "{{paper.duration_minutes}} minutes"
-           }
-          ]
+          "use": "keyValueRow",
+          "with": {
+           "label": "Duration",
+           "value": "{{paper.duration_minutes}} minutes",
+           "top": 8
+          }
          }
         ]
        },
        {
-        "type": "view",
-        "style": [
-         {
-          "flexDirection": "row",
-          "justifyContent": "space-between",
-          "alignItems": "center",
-          "gap": 12,
-          "paddingVertical": 12,
-          "borderTopWidth": "{{env.hairline}}",
-          "borderTopColor": "$neutral.border"
-         },
-         {}
-        ],
-        "if": "{{paper.exam_date}}",
-        "children": [
-         {
-          "type": "text",
-          "style": [
-           "$type.body",
-           {
-            "color": "$neutral.textSecondary"
-           }
-          ],
-          "text": "Duration"
-         },
-         {
-          "type": "text",
-          "style": [
-           "$type.title",
-           {
-            "color": "$neutral.text",
-            "flexShrink": 1,
-            "textAlign": "right"
-           }
-          ],
-          "text": "{{paper.duration_minutes}} minutes"
-         }
-        ]
+        "use": "keyValueRow",
+        "with": {
+         "label": "Duration",
+         "value": "{{paper.duration_minutes}} minutes",
+         "top": 0
+        },
+        "if": "{{paper.exam_date}}"
        },
        {
-        "type": "view",
-        "style": [
-         {
-          "flexDirection": "row",
-          "justifyContent": "space-between",
-          "alignItems": "center",
-          "gap": 12,
-          "paddingVertical": 12,
-          "borderTopWidth": "{{env.hairline}}",
-          "borderTopColor": "$neutral.border"
-         },
-         {}
-        ],
-        "children": [
-         {
-          "type": "text",
-          "style": [
-           "$type.body",
-           {
-            "color": "$neutral.textSecondary"
-           }
-          ],
-          "text": "Questions"
-         },
-         {
-          "type": "text",
-          "style": [
-           "$type.title",
-           {
-            "color": "$neutral.text",
-            "flexShrink": 1,
-            "textAlign": "right"
-           }
-          ],
-          "text": "{{paper.total_questions}}"
-         }
-        ]
+        "use": "keyValueRow",
+        "with": {
+         "label": "Questions",
+         "value": "{{paper.total_questions}}",
+         "top": 0
+        }
        },
        {
-        "type": "view",
-        "style": [
-         {
-          "flexDirection": "row",
-          "justifyContent": "space-between",
-          "alignItems": "center",
-          "gap": 12,
-          "paddingVertical": 12,
-          "borderTopWidth": "{{env.hairline}}",
-          "borderTopColor": "$neutral.border"
-         },
-         {}
-        ],
-        "children": [
-         {
-          "type": "text",
-          "style": [
-           "$type.body",
-           {
-            "color": "$neutral.textSecondary"
-           }
-          ],
-          "text": "Not counted"
-         },
-         {
-          "type": "text",
-          "style": [
-           "$type.title",
-           {
-            "color": "$neutral.text",
-            "flexShrink": 1,
-            "textAlign": "right"
-           }
-          ],
-          "text": "{{paper.scored_questions != null && paper.total_questions > paper.scored_questions ? paper.total_questions - paper.scored_questions : 0}}"
-         }
-        ]
+        "use": "keyValueRow",
+        "with": {
+         "label": "Not counted",
+         "value": "{{paper.scored_questions != null && paper.total_questions > paper.scored_questions ? paper.total_questions - paper.scored_questions : 0}}",
+         "top": 0
+        }
        },
        {
-        "type": "view",
-        "style": [
-         {
-          "flexDirection": "row",
-          "justifyContent": "space-between",
-          "alignItems": "center",
-          "gap": 12,
-          "paddingVertical": 12,
-          "borderTopWidth": "{{env.hairline}}",
-          "borderTopColor": "$neutral.border"
-         },
-         {}
-        ],
-        "children": [
-         {
-          "type": "text",
-          "style": [
-           "$type.body",
-           {
-            "color": "$neutral.textSecondary"
-           }
-          ],
-          "text": "Marks"
-         },
-         {
-          "type": "text",
-          "style": [
-           "$type.title",
-           {
-            "color": "$neutral.text",
-            "flexShrink": 1,
-            "textAlign": "right"
-           }
-          ],
-          "text": "{{first.marks != null ? '+' + first.marks + ' / ' + (first.negative_marks ? '-' + first.negative_marks : '0') + ', ' : ''}}max {{paper.max_score | score}}"
-         }
-        ]
+        "use": "keyValueRow",
+        "with": {
+         "label": "Marks",
+         "value": "{{first.marks != null ? '+' + first.marks + ' / ' + (first.negative_marks ? '-' + first.negative_marks : '0') + ', ' : ''}}max {{paper.max_score | score}}",
+         "top": 0
+        }
        }
       ]
      },
      {
-      "type": "view",
-      "style": [
-       {
-        "backgroundColor": "$neutral.surface",
-        "borderColor": "$neutral.border",
-        "borderWidth": 1,
-        "borderStyle": "solid",
-        "borderRadius": 22,
-        "padding": 16
-       },
-       {
+      "use": "card",
+      "with": {
+       "extra": {
         "marginTop": 12
        }
-      ],
-      "shadow": "card",
+      },
       "if": "{{submitted.length > 0}}",
       "children": [
        {
@@ -647,27 +172,12 @@
         },
         "children": [
          {
-          "type": "view",
-          "style": {
-           "alignSelf": "flex-start",
-           "backgroundColor": "$brand.pTint",
-           "borderRadius": 999,
-           "paddingHorizontal": 9,
-           "paddingVertical": 3
-          },
-          "children": [
-           {
-            "type": "text",
-            "style": [
-             "$type.overline",
-             {
-              "color": "$brand.pInk",
-              "fontWeight": "800"
-             }
-            ],
-            "text": "YOUR ATTEMPTS"
-           }
-          ]
+          "use": "chip",
+          "with": {
+           "text": "YOUR ATTEMPTS",
+           "bg": "$brand.pTint",
+           "fg": "$brand.pInk"
+          }
          }
         ]
        },
@@ -731,16 +241,8 @@
     "if": "{{paper}}",
     "children": [
      {
-      "type": "view",
-      "style": {
-       "paddingHorizontal": 16,
-       "paddingTop": 12,
-       "borderTopLeftRadius": 24,
-       "borderTopRightRadius": 24,
-       "backgroundColor": "$neutral.surface",
-       "paddingBottom": 16
-      },
-      "shadow": "float",
+      "use": "bottomBar",
+      "with": {},
       "children": [
        {
         "type": "text",
@@ -756,28 +258,10 @@
         "if": "{{ongoing}}"
        },
        {
-        "type": "touch",
-        "style": [
-         {
-          "minHeight": 52,
-          "borderRadius": 999,
-          "paddingHorizontal": 20,
-          "backgroundColor": "$brand.p",
-          "borderColor": "$brand.p",
-          "borderWidth": 1,
-          "alignItems": "center",
-          "justifyContent": "center",
-          "flexDirection": "row",
-          "gap": 8,
-          "opacity": 1,
-          "alignSelf": "stretch"
-         },
-         {}
-        ],
-        "onPress": {
-         "type": "when",
-         "test": "{{!state.starting}}",
-         "then": {
+        "use": "buttonPrimary",
+        "with": {
+         "label": "{{ongoing ? 'Resume attempt' : submitted.length ? 'Start new attempt' : 'Start attempt'}}",
+         "onPress": {
           "type": "api",
           "method": "post",
           "path": "/api/pyq/papers/{{params.slug}}/start",
@@ -817,33 +301,9 @@
             "message": "Couldn't start the paper. Please try again."
            }
           }
-         }
-        },
-        "activeOpacity": 0.8,
-        "role": "button",
-        "label": "{{ongoing ? 'Resume attempt' : submitted.length ? 'Start new attempt' : 'Start attempt'}}",
-        "shadow": "card",
-        "children": [
-         {
-          "type": "spinner",
-          "color": "#FFFFFF",
-          "size": "small",
-          "if": "{{state.starting}}"
          },
-         {
-          "type": "text",
-          "style": [
-           "$type.button",
-           {
-            "color": "#FFFFFF"
-           }
-          ],
-          "text": "{{ongoing ? 'Resume attempt' : submitted.length ? 'Start new attempt' : 'Start attempt'}}",
-          "numberOfLines": 1,
-          "adjustsFontSizeToFit": true,
-          "minimumFontScale": 0.75
-         }
-        ]
+         "busy": "{{state.starting}}"
+        }
        }
       ]
      }

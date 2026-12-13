@@ -1,15 +1,10 @@
 """Past papers, one paper, daily practice, ready to start."""
-from lib import (bottom_bar, button, card, chip, el, empty, icon, loading, nav, shell, t, text, touch, view, write)
+from lib import (bottom_bar, button, card, chip, el, empty, icon, loading, nav, row, shell, states, t, text, touch,
+                 use, view, write)
 
 
 def chevron(color, dir="right"):
     return icon("chevron-down" if dir == "down" else "chevron-right", 18, color)
-
-
-def states(name, loading_text, failed_title):
-    return [loading(loading_text, if_="{{!%s && !status.%s.failed}}" % (name, name)),
-            empty(failed_title, "Check your connection and try again.", action={"type": "reload", "source": name},
-                  if_="{{!%s && status.%s.failed}}" % (name, name))]
 
 
 # ---------- past papers, a block per year ----------
@@ -55,15 +50,7 @@ write("pyqList",
 
 
 # ---------- one paper ----------
-def row(label, value, first=False, **props):
-    return view([{"flexDirection": "row", "justifyContent": "space-between", "alignItems": "center", "gap": 12,
-                  "paddingVertical": 12, "borderTopWidth": "{{env.hairline}}", "borderTopColor": "$neutral.border"},
-                 {"marginTop": 8} if first else {}],
-                text(label, t("body", "$neutral.textSecondary")),
-                text(value, t("title", flexShrink=1, textAlign="right")), **props)
-
-
-INTRO = lambda sub: [text("Ready to start", t("h2")), text(sub, t("body", "$neutral.textSecondary", marginTop=4, marginBottom=12))]
+INTRO = lambda sub: [use("introHeading", subtitle=sub)]
 
 start_paper = {
     "type": "api", "method": "post", "path": "/api/pyq/papers/{{params.slug}}/start", "busy": "starting",
@@ -76,7 +63,7 @@ start_paper = {
 
 details = card({},
     view({"alignSelf": "flex-start"}, chip("PAPER")),
-    text("{{paper.title}}", {"fontSize": 22, "lineHeight": 28, "fontWeight": "800", "marginTop": 10, "color": "$neutral.text"}),
+    text("{{paper.title}}", t("cardTitle", marginTop=10)),
     row("Date", "{{paper.exam_date | date}}", first=True, if_="{{paper.exam_date}}"),
     view(None, row("Duration", "{{paper.duration_minutes}} minutes", first=True), if_="{{!paper.exam_date}}"),
     row("Duration", "{{paper.duration_minutes}} minutes", if_="{{paper.exam_date}}"),
@@ -127,17 +114,17 @@ STREAK_INK = "{{env.isDark ? '$streak.inkDark' : '$streak.ink'}}"
 one_set = card({"marginTop": 10},
     view({"flexDirection": "row", "alignItems": "center", "gap": 12},
          view({"flex": 1},
-              text("{{s.subject_name ?? s.subject_key}}", {"fontSize": 16, "lineHeight": 22, "fontWeight": "800", "color": "$neutral.text"}, numberOfLines=2),
+              text("{{s.subject_name ?? s.subject_key}}", t("rowTitle"), numberOfLines=2),
               view({"flexDirection": "row", "alignItems": "center", "gap": 8, "marginTop": 4, "flexWrap": "wrap"},
                    text("{{s.question_count}} questions · {{s.time_limit_minutes}} min", t("caption", "$neutral.textSecondary")),
                    view({"borderRadius": 999, "paddingHorizontal": 9, "paddingVertical": 3,
                          "backgroundColor": "{{s.status == 'submitted' ? '$status.success.bg' : s.status == 'in_progress' ? (env.isDark ? '$streak.tintDark' : '$streak.tint') : '$neutral.tintGray'}}"},
-                        text("{{state['opening' + s.subject_key] ? 'Opening...' : label}}",
+                        text("{{state['opening' + s.subject_key] ? 'Opening...' : statusText}}",
                              {"fontSize": 11, "fontWeight": "800",
                               "color": "{{s.status == 'submitted' ? '$status.success.ink' : s.status == 'in_progress' ? (env.isDark ? '$streak.inkDark' : '$streak.ink') : '$neutral.textSecondary'}}"})))),
          chevron("$neutral.textSecondary")),
-    on_press=open_set, for_="{{today.sets}}", as_="s", label="{{s.subject_name}}. {{label}}",
-    vars={"label": "{{s.status == 'submitted' ? 'Done ' + (s.correct_count | score) + ' / ' + s.question_count : s.status == 'in_progress' ? 'Resume · ' + (s.answered_count ?? 0) + ' of ' + s.question_count : 'Not started'}}"})
+    on_press=open_set, for_="{{today.sets}}", as_="s", label="{{s.subject_name}}. {{statusText}}",
+    vars={"statusText": "{{s.status == 'submitted' ? 'Done ' + (s.correct_count | score) + ' / ' + s.question_count : s.status == 'in_progress' ? 'Resume · ' + (s.answered_count ?? 0) + ' of ' + s.question_count : 'Not started'}}"})
 
 write("dpp",
       shell("Daily Practice", "{{today.date | day}}",
@@ -165,7 +152,7 @@ write("dppReady",
             view({"flex": 1, "paddingHorizontal": 16}, *INTRO("Check the details, then start."),
                  card({},
                       view({"alignSelf": "flex-start"}, chip("TODAY")),
-                      text("{{set.subject_name ?? set.subject_key}}", {"fontSize": 22, "lineHeight": 28, "fontWeight": "800", "color": "$neutral.text", "marginTop": 10}),
+                      text("{{set.subject_name ?? set.subject_key}}", t("cardTitle", marginTop=10)),
                       row("Questions", "{{set.question_count}}", first=True),
                       row("Time", "{{set.time_limit_minutes}} minutes"),
                       row("Marks", "{{set.marking}}", if_="{{set.marking}}"),
