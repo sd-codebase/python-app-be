@@ -22,6 +22,7 @@ DOC_TABLES = {
     "global_notifications": [_ix("id"), _ix("api_version")],
     "offer_banner": [_ix("_id", unique=True)],
     "ui_configs": [_ix("key", unique=True)],
+    "ui_screens": [_ix("name", "version", unique=True)],
     "pyq_papers": [_ix("id", unique=True), _ix("slug", unique=True)],
     "pyq_questions": [_ix("id", unique=True), _ix("paper_id", "q_no", unique=True)],
     "pyq_paragraphs": [_ix("id"), _ix("paper_id")],
