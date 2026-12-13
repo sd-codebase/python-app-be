@@ -1,0 +1,30 @@
+{
+ "jee-mains": {
+  "primary": "#1976D2",
+  "secondary": "#64B5F6"
+ },
+ "neet": {
+  "primary": "#388E3C",
+  "secondary": "#81C784"
+ },
+ "jee-advanced": {
+  "primary": "#7B1FA2",
+  "secondary": "#BA68C8"
+ },
+ "mpsc-gs": {
+  "primary": "#E65100",
+  "secondary": "#FFB74D"
+ },
+ "mht-cet-pcm": {
+  "primary": "#00838F",
+  "secondary": "#4DD0E1"
+ },
+ "mht-cet-pcb": {
+  "primary": "#AD1457",
+  "secondary": "#F48FB1"
+ },
+ "police-bharti": {
+  "primary": "#7A5C2E",
+  "secondary": "#C8A560"
+ }
+}

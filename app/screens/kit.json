@@ -1,0 +1,1435 @@
+{
+ "schema": 1,
+ "screen": "kit",
+ "theme": {
+  "light": {
+   "background": "#FAFAFA",
+   "surface": "#FFFFFF",
+   "surfaceVariant": "#F5F5F5",
+   "text": "#212121",
+   "textSecondary": "#757575",
+   "textOnPrimary": "#FFFFFF",
+   "error": "#EF5350",
+   "success": "#66BB6A",
+   "warning": "#FFA726",
+   "info": "#42A5F5",
+   "border": "#E0E0E0",
+   "shadow": "#00000020"
+  },
+  "dark": {
+   "background": "#121212",
+   "surface": "#1E1E1E",
+   "surfaceVariant": "#2D2D2D",
+   "text": "#FFFFFF",
+   "textSecondary": "#B0B0B0",
+   "textOnPrimary": "#FFFFFF",
+   "error": "#EF5350",
+   "success": "#66BB6A",
+   "warning": "#FFA726",
+   "info": "#42A5F5",
+   "border": "#404040",
+   "shadow": "#000000"
+  },
+  "type": {
+   "display": {
+    "fontSize": 24,
+    "lineHeight": 30,
+    "fontWeight": "800",
+    "letterSpacing": -0.4
+   },
+   "h1": {
+    "fontSize": 22,
+    "lineHeight": 28,
+    "fontWeight": "800",
+    "letterSpacing": -0.3
+   },
+   "h2": {
+    "fontSize": 18,
+    "lineHeight": 24,
+    "fontWeight": "800",
+    "letterSpacing": -0.2
+   },
+   "title": {
+    "fontSize": 15,
+    "lineHeight": 20,
+    "fontWeight": "700"
+   },
+   "body": {
+    "fontSize": 14,
+    "lineHeight": 20,
+    "fontWeight": "500"
+   },
+   "caption": {
+    "fontSize": 12,
+    "lineHeight": 16,
+    "fontWeight": "600"
+   },
+   "overline": {
+    "fontSize": 10,
+    "lineHeight": 13,
+    "fontWeight": "700",
+    "letterSpacing": 0.6
+   },
+   "button": {
+    "fontSize": 15,
+    "lineHeight": 20,
+    "fontWeight": "800"
+   },
+   "numeral": {
+    "fontVariant": [
+     "tabular-nums"
+    ]
+   }
+  },
+  "streak": {
+   "flame": "#E65100",
+   "tint": "#FFF1DB",
+   "tintDark": "rgba(255,152,0,.18)",
+   "ink": "#9A4A00",
+   "inkDark": "#FFB74D",
+   "dashed": "#CBD7E6"
+  }
+ },
+ "icons": {
+  "AnalysisIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M6 20V13M12 20V5M18 20v-9M3 20h18",
+      "stroke": "currentColor",
+      "strokeWidth": "2.4",
+      "strokeLinecap": "round"
+     }
+    ]
+   ]
+  },
+  "BarChartIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M18 20V10",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M12 20V4",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M6 20V14",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "BookIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M21 4H7C5.89543 4 5 4.89543 5 6V18C5 19.1046 5.89543 20 7 20H21V22H7C4.79086 22 3 20.2091 3 18V6C3 3.79086 4.79086 2 7 2H21V4Z",
+      "fill": "currentColor"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M7 6H19V18H7V6Z",
+      "fill": "currentColor",
+      "opacity": "0.5"
+     }
+    ]
+   ]
+  },
+  "CalendarCheckIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "rect",
+     {
+      "x": "3",
+      "y": "5",
+      "width": "18",
+      "height": "16",
+      "rx": "2.5",
+      "stroke": "currentColor",
+      "strokeWidth": "2"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M3 10h18M8 3v4M16 3v4",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M9 15.5l2 2 4-4",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "CalendarIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "rect",
+     {
+      "x": "3.5",
+      "y": "5",
+      "width": "17",
+      "height": "15.5",
+      "rx": "3",
+      "stroke": "currentColor",
+      "strokeWidth": "2"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M3.5 10h17M8 3v4M16 3v4",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round"
+     }
+    ]
+   ]
+  },
+  "CalendarPlusIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "rect",
+     {
+      "x": "3",
+      "y": "5",
+      "width": "18",
+      "height": "16",
+      "rx": "2.5",
+      "stroke": "currentColor",
+      "strokeWidth": "2"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round"
+     }
+    ]
+   ]
+  },
+  "ChartIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M3 3V21H21",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M7 14L11 10L15 14L21 8",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "CheckIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "circle",
+     {
+      "cx": "12",
+      "cy": "12",
+      "r": "10",
+      "fill": "currentColor",
+      "opacity": "0.2"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M8 12L11 15L16 9",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "ChevronLeftIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M15 18L9 12L15 6",
+      "stroke": "currentColor",
+      "strokeWidth": "2.5",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "ClockIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "circle",
+     {
+      "cx": "12",
+      "cy": "12",
+      "r": "9",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M12 6V12L16 14",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "DCalendarCheckIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "rect",
+     {
+      "x": "3",
+      "y": "5",
+      "width": "18",
+      "height": "16",
+      "rx": "2"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M16 3v4M8 3v4M3 10h18M9 15l2 2 4-4"
+     }
+    ]
+   ]
+  },
+  "DFileTextIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M14 3v5h5M9 13h6M9 17h6"
+     }
+    ]
+   ]
+  },
+  "DLayersIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M12 2l10 5-10 5L2 7z"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M2 17l10 5 10-5M2 12l10 5 10-5"
+     }
+    ]
+   ]
+  },
+  "DBookIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M4 19.5V22h16"
+     }
+    ]
+   ]
+  },
+  "DListIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"
+     }
+    ]
+   ]
+  },
+  "DHomeIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"
+     }
+    ]
+   ]
+  },
+  "DPencilIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M12 20h9"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"
+     }
+    ]
+   ]
+  },
+  "DPulseIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M22 12h-4l-3 9L9 3l-3 9H2"
+     }
+    ]
+   ]
+  },
+  "DUserIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "circle",
+     {
+      "cx": "12",
+      "cy": "8",
+      "r": "4"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M4 21c0-4 4-6 8-6s8 2 8 6"
+     }
+    ]
+   ]
+  },
+  "DMoonIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"
+     }
+    ]
+   ]
+  },
+  "DArrowRightIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M5 12h14M12 5l7 7-7 7"
+     }
+    ]
+   ]
+  },
+  "DChevronLeftIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M15 18l-6-6 6-6"
+     }
+    ]
+   ]
+  },
+  "DPlayIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M6 4l14 8-14 8z"
+     }
+    ]
+   ]
+  },
+  "DClockIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "circle",
+     {
+      "cx": "12",
+      "cy": "12",
+      "r": "10"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M12 6v6l4 2"
+     }
+    ]
+   ]
+  },
+  "DCheckIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M5 12l5 5L20 7"
+     }
+    ]
+   ]
+  },
+  "DCalendarIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none",
+    "stroke": "currentColor",
+    "strokeWidth": 2,
+    "strokeLinecap": "round",
+    "strokeLinejoin": "round"
+   },
+   "parts": [
+    [
+     "rect",
+     {
+      "x": "3",
+      "y": "4",
+      "width": "18",
+      "height": "18",
+      "rx": "2"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M16 2v4M8 2v4M3 10h18"
+     }
+    ]
+   ]
+  },
+  "EyeIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5z",
+      "fill": "currentColor",
+      "opacity": "0.5"
+     }
+    ],
+    [
+     "circle",
+     {
+      "cx": "12",
+      "cy": "12",
+      "r": "3",
+      "fill": "currentColor"
+     }
+    ]
+   ]
+  },
+  "FilterIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M4 6H20M7 12H17M10 18H14",
+      "stroke": "currentColor",
+      "strokeWidth": "2.5",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "FlameIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "currentColor"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-7 1-10z",
+      "stroke": "currentColor",
+      "strokeWidth": "1.5",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "GraduationCapIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M22 10L12 5L2 10L12 15L22 10Z",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M6 12V17C6 17 8 19 12 19C16 19 18 17 18 17V12",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "HomeIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M3 11l9-8 9 8v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9z",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinejoin": "round",
+      "strokeLinecap": "round"
+     }
+    ]
+   ]
+  },
+  "LayersIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M12 2L2 7L12 12L22 7L12 2Z",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M2 17L12 22L22 17",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M2 12L12 17L22 12",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "ListIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M8 6H21",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M8 12H21",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M8 18H21",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M3 6H3.01",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M3 12H3.01",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M3 18H3.01",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "LockIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M7 10V7C7 4.23858 9.23858 2 12 2C14.7614 2 17 4.23858 17 7V10",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round"
+     }
+    ],
+    [
+     "rect",
+     {
+      "x": "5",
+      "y": "10",
+      "width": "14",
+      "height": "12",
+      "rx": "2",
+      "fill": "currentColor",
+      "opacity": "0.5"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M12 14V16",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round"
+     }
+    ]
+   ]
+  },
+  "MailIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "rect",
+     {
+      "x": "3",
+      "y": "5",
+      "width": "18",
+      "height": "14",
+      "rx": "2",
+      "fill": "currentColor",
+      "opacity": "0.5"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M3 7L12 13L21 7",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "MoonIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z",
+      "fill": "currentColor"
+     }
+    ]
+   ]
+  },
+  "MoreIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "circle",
+     {
+      "cx": "6",
+      "cy": "12",
+      "r": "2",
+      "fill": "currentColor"
+     }
+    ],
+    [
+     "circle",
+     {
+      "cx": "12",
+      "cy": "12",
+      "r": "2",
+      "fill": "currentColor"
+     }
+    ],
+    [
+     "circle",
+     {
+      "cx": "18",
+      "cy": "12",
+      "r": "2",
+      "fill": "currentColor"
+     }
+    ]
+   ]
+  },
+  "PaletteIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10c1.38 0 2.5-1.12 2.5-2.5 0-.61-.23-1.21-.64-1.67-.08-.09-.13-.21-.13-.33 0-.28.22-.5.5-.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z",
+      "fill": "currentColor",
+      "opacity": "0.5"
+     }
+    ],
+    [
+     "circle",
+     {
+      "cx": "6.5",
+      "cy": "11.5",
+      "r": "1.5",
+      "fill": "currentColor"
+     }
+    ],
+    [
+     "circle",
+     {
+      "cx": "9.5",
+      "cy": "7.5",
+      "r": "1.5",
+      "fill": "currentColor"
+     }
+    ],
+    [
+     "circle",
+     {
+      "cx": "14.5",
+      "cy": "7.5",
+      "r": "1.5",
+      "fill": "currentColor"
+     }
+    ],
+    [
+     "circle",
+     {
+      "cx": "17.5",
+      "cy": "11.5",
+      "r": "1.5",
+      "fill": "currentColor"
+     }
+    ]
+   ]
+  },
+  "PencilIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M12 20h9",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "PlayIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M8 5.14v13.72L19 12L8 5.14z",
+      "fill": "currentColor"
+     }
+    ]
+   ]
+  },
+  "PlusIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M12 5V19M5 12H19",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "PulseIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M22 12h-4l-3 9L9 3l-3 9H2",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "RefreshIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M21 10C21 10 18.995 7.26822 17.3662 5.63824C15.7373 4.00827 13.4864 3 11 3C6.02944 3 2 7.02944 2 12C2 16.9706 6.02944 21 11 21C15.1031 21 18.5649 18.2543 19.6482 14.5M21 10V4M21 10H15",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  },
+  "SearchIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "circle",
+     {
+      "cx": "11",
+      "cy": "11",
+      "r": "7",
+      "stroke": "currentColor",
+      "strokeWidth": "2.5",
+      "strokeLinecap": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M20 20L16 16",
+      "stroke": "currentColor",
+      "strokeWidth": "2.5",
+      "strokeLinecap": "round"
+     }
+    ]
+   ]
+  },
+  "SettingsIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M12 15C13.6569 15 15 13.6569 15 12C15 10.3431 13.6569 9 12 9C10.3431 9 9 10.3431 9 12C9 13.6569 10.3431 15 12 15Z",
+      "fill": "currentColor",
+      "opacity": "0.5"
+     }
+    ],
+    [
+     "path",
+     {
+      "fillRule": "evenodd",
+      "clipRule": "evenodd",
+      "d": "M19.071 12.866L20.806 14.602C21.195 14.991 21.195 15.623 20.806 16.012L16.012 20.806C15.623 21.195 14.991 21.195 14.602 20.806L12.866 19.071C12.577 19.181 12.292 19.275 12 19.351V22H10V19.351C9.708 19.275 9.423 19.181 9.134 19.071L7.398 20.806C7.009 21.195 6.377 21.195 5.988 20.806L1.194 16.012C0.805 15.623 0.805 14.991 1.194 14.602L2.929 12.866C2.819 12.577 2.725 12.292 2.649 12H0V10H2.649C2.725 9.708 2.819 9.423 2.929 9.134L1.194 7.398C0.805 7.009 0.805 6.377 1.194 5.988L5.988 1.194C6.377 0.805 7.009 0.805 7.398 1.194L9.134 2.929C9.423 2.819 9.708 2.725 10 2.649V0H12V2.649C12.292 2.725 12.577 2.819 12.866 2.929L14.602 1.194C14.991 0.805 15.623 0.805 16.012 1.194L20.806 5.988C21.195 6.377 21.195 7.009 20.806 7.398L19.071 9.134C19.181 9.423 19.275 9.708 19.351 10H22V12H19.351C19.275 12.292 19.181 12.577 19.071 12.866Z",
+      "fill": "currentColor"
+     }
+    ]
+   ]
+  },
+  "StopwatchIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "circle",
+     {
+      "cx": "12",
+      "cy": "14",
+      "r": "7.5",
+      "stroke": "currentColor",
+      "strokeWidth": "2"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M10 2.5h4M12 2.5v4",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M18.2 6.8l1.6-1.6",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M12 14V10.5",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round"
+     }
+    ]
+   ]
+  },
+  "SunIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "circle",
+     {
+      "cx": "12",
+      "cy": "12",
+      "r": "4",
+      "fill": "currentColor",
+      "opacity": "0.5"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M12 2V4M12 20V22M4 12H2M6.31412 6.31412L4.8999 4.8999M17.6859 6.31412L19.1001 4.8999M6.31412 17.69L4.8999 19.1042M17.6859 17.69L19.1001 19.1042M22 12H20",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round"
+     }
+    ]
+   ]
+  },
+  "TrashIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M10 11v6M14 11v6",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round"
+     }
+    ]
+   ]
+  },
+  "UserIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "circle",
+     {
+      "cx": "12",
+      "cy": "8",
+      "r": "4",
+      "fill": "currentColor"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M6 21C6 17.134 8.68629 14 12 14C15.3137 14 18 17.134 18 21",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round"
+     }
+    ]
+   ]
+  },
+  "WarningIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "path",
+     {
+      "d": "M10.3 3.9L2.4 17.6A2 2 0 0 0 4.1 20.6h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinejoin": "round",
+      "fill": "none",
+      "fillOpacity": 0.0
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M12 9v4.5M12 17h.01",
+      "stroke": "currentColor",
+      "strokeWidth": "2.2",
+      "strokeLinecap": "round"
+     }
+    ]
+   ]
+  },
+  "XIcon": {
+   "root": {
+    "viewBox": "0 0 24 24",
+    "fill": "none"
+   },
+   "parts": [
+    [
+     "circle",
+     {
+      "cx": "12",
+      "cy": "12",
+      "r": "10",
+      "fill": "currentColor",
+      "opacity": "0.2"
+     }
+    ],
+    [
+     "path",
+     {
+      "d": "M9 9L15 15M15 9L9 15",
+      "stroke": "currentColor",
+      "strokeWidth": "2",
+      "strokeLinecap": "round",
+      "strokeLinejoin": "round"
+     }
+    ]
+   ]
+  }
+ },
+ "components": {}
+}
