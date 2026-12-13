@@ -8,7 +8,8 @@ subject / chapter / topic id, the paper slug (pyq), "<MMDD>:<subject_key>" (dpp)
 
 The link under every shared message is the website's /get/<app> page. That page asks /share/links
 for the store pages kept in share_config (one document): {id: "links", android_url, ios_url,
-card_line}; a URL is left empty while an app is not on that store.
+card_line, link_text}; a URL is left empty while an app is not on that store. link_text is the
+words before the link in a shared message.
 """
 
 import random
@@ -54,6 +55,15 @@ def share_link() -> str:
     return f"{settings.share_link_base}/{app}"
 
 
+# Words before the link, unless share_config.link_text says otherwise (the Marathi apps get Marathi)
+MARATHI_DATABASES = ("mpsc-gs", "police-bharti")
+
+
+def link_text(config: Optional[dict]) -> str:
+    default = "अ‍ॅप आत्ताच install करा:" if settings.database_name in MARATHI_DATABASES else "Install the app now:"
+    return stored(config, "link_text") or default
+
+
 def stored(config: Optional[dict], field: str) -> Optional[str]:
     """A link from share_config; None when it is not set."""
     return ((config or {}).get(field) or "").strip() or None
@@ -74,7 +84,8 @@ async def share_app(current_user: dict = Depends(get_current_active_user)):
     """Sharing the app itself (Profile)."""
     db = get_database()
     message = pick_message(await db.share_messages.find_one({"test_type": "app", "ref_id": "app"}))
-    return {"data": {"message": message, "link": share_link()}, "message": "Share details retrieved successfully"}
+    config = await db.share_config.find_one({"id": "links"})
+    return {"data": {"message": message, "link": share_link(), "link_text": link_text(config)}, "message": "Share details retrieved successfully"}
 
 
 @router.get("/message", response_model=APIResponse[Dict[str, Any]])
@@ -98,6 +109,6 @@ async def share_message(
         message = pick_message(await db.share_messages.find_one({"test_type": key[0], "ref_id": key[1]}))
     config = await db.share_config.find_one({"id": "links"}) or {}
     return {
-        "data": {"message": message, "link": share_link(), "card_line": config.get("card_line")},
+        "data": {"message": message, "link": share_link(), "link_text": link_text(config), "card_line": config.get("card_line")},
         "message": "Share details retrieved successfully",
     }

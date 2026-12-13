@@ -1,5 +1,5 @@
 from app.routes import share
-from app.routes.share import message_key, pick_message, share_link, stored
+from app.routes.share import link_text, message_key, pick_message, share_link, stored
 
 
 def test_full_mock_uses_the_course_id():
@@ -44,3 +44,11 @@ def test_share_link_is_the_apps_get_page(monkeypatch):
                           ("police-bharti", "policebharti")):
         monkeypatch.setattr(share.settings, "database_name", database)
         assert share_link() == f"https://entrancemocktest.in/get/{app}"
+
+
+def test_words_before_the_link(monkeypatch):
+    monkeypatch.setattr(share.settings, "database_name", "neet")
+    assert link_text(None) == "Install the app now:"
+    assert link_text({"link_text": "Try it:"}) == "Try it:"
+    monkeypatch.setattr(share.settings, "database_name", "mpsc-gs")
+    assert link_text({}).endswith("install करा:")
