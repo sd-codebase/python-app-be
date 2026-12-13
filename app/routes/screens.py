@@ -1,0 +1,224 @@
+"""Screens the apps paint from a schema.
+
+`GET /public/screens/{name}` is the layout: every element, style, text, data source and action.
+`GET /screens/{name}/data` is what one signed-in student sees in it.
+The layout is the file in app/screens, unless this app has its own saved copy.
+"""
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from app.database import get_database
+from app.dependencies import get_current_active_user, require_admin
+from app.models.response import APIResponse
+from app.routes import dpp, pyq, test_attempts
+from app.utils.rate_limiter import limiter
+
+router = APIRouter(tags=["screens"])
+
+_DIR = Path(__file__).resolve().parent.parent / "screens"
+_NAME = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
+# what the engine in the apps can paint; an app ignores a type it does not know
+ELEMENTS = {"view", "text", "touch", "scroll", "icon", "gradient", "spinner", "ad", "sheet", "ring", "statusbar"}
+
+
+def validate(screen: Dict[str, Any], name: str) -> None:
+    """Raise ValueError when the engine could not paint this."""
+    if screen.get("schema") != 1 or screen.get("screen") != name:
+        raise ValueError("schema must be 1 and screen must match the name")
+    components = screen.get("components", {})
+
+    def walk(node: Any, where: str) -> None:
+        if not isinstance(node, dict):
+            raise ValueError(f"{where}: an element must be an object")
+        if "use" in node:
+            if node["use"] not in components:
+                raise ValueError(f"{where}: unknown component {node['use']}")
+        elif node.get("type") not in ELEMENTS:
+            raise ValueError(f"{where}: unknown type {node.get('type')}")
+        for i, child in enumerate(node.get("children", [])):
+            walk(child, f"{where}.{i}")
+
+    walk(screen.get("root"), "root")
+    for key, component in components.items():
+        walk(component, key)
+    for key, source in screen.get("data", {}).items():
+        if source.get("source") == "api" and not str(source.get("path", "")).startswith("/api/"):
+            raise ValueError(f"data.{key}: only paths on our own server")
+
+
+def _default(name: str) -> Dict[str, Any]:
+    path = _DIR / f"{name}.json"
+    if not _NAME.match(name) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Screen not found")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+async def _saved(db) -> Dict[str, Any]:
+    doc = await db.ui_configs.find_one({"key": "ui"}, {"_id": 0}) or {}
+    return doc.get("screens") or {}
+
+
+@router.get("/public/screens/{name}", response_model=APIResponse[Dict[str, Any]])
+@limiter.limit("240/minute")
+async def get_screen(request: Request, name: str):
+    default = _default(name)
+    return APIResponse(message="OK", data=(await _saved(get_database())).get(name) or default)
+
+
+@router.put("/admin/screens/{name}", response_model=APIResponse[Dict[str, Any]])
+async def save_screen(name: str, screen: Dict[str, Any], admin: dict = Depends(require_admin)):
+    """Give this app its own layout. An empty object goes back to the default."""
+    _default(name)
+    if screen:
+        try:
+            validate(screen, name)
+        except (ValueError, AttributeError, TypeError) as error:
+            raise HTTPException(status_code=422, detail=str(error))
+    db = get_database()
+    screens = await _saved(db)
+    screens.pop(name, None)
+    if screen:
+        screens[name] = screen
+    await db.ui_configs.update_one({"key": "ui"}, {"$set": {"screens": screens, "updated_at": datetime.utcnow()}},
+                                   upsert=True)
+    return APIResponse(message="Saved", data=screen)
+
+
+# ---------- home ----------
+
+def _number(n) -> str:
+    n = float(n or 0)
+    return str(int(n)) if n.is_integer() else f"{round(n, 2):g}"
+
+
+def _band(score, max_score) -> str:
+    if not max_score:
+        return "none"
+    pct = score / max_score * 100
+    return "bad" if pct < 60 else "warn" if pct < 80 else "ok"
+
+
+def _type_label(test_type) -> str:
+    t = (test_type or "").lower()
+    if t == "course" or t.startswith("full"):
+        return "Full Mock"
+    for prefix, label in (("subject", "Subject"), ("chapter", "Chapter"), ("topic", "Topic"),
+                          ("previous year", "PYQ"), ("daily practice", "DPP")):
+        if t.startswith(prefix):
+            return label
+    return test_type or "Test"
+
+
+def _title(name: str) -> str:
+    stripped = re.sub(r"^\s*(?:(?:full(?:\s+mock)?|subject|chapter|topic)\s+(?:test|quiz)|test)\s*[-–—:]\s*", "",
+                      name or "", flags=re.IGNORECASE).strip()
+    return stripped or name
+
+
+def _duration(seconds) -> str | None:
+    if seconds is None:
+        return None
+    total = max(0, round(seconds))
+    h, m, s = total // 3600, total % 3600 // 60, total % 60
+    return f"{h}h {m}m" if h else f"{m}m {s}s"
+
+
+def _ms(value) -> int:
+    if not value:
+        return 0
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return int(value.timestamp() * 1000)
+
+
+def _iso(value) -> str:
+    return value if isinstance(value, str) else value.isoformat()
+
+
+def _practice_name(a: dict, kind: str) -> str:
+    if kind == "pyq":
+        attempt = f" · Attempt {a['attempt_no']}" if (a.get("attempt_no") or 0) > 1 else ""
+        return f"{a.get('paper_title') or 'Paper'}{attempt}"
+    return f"Daily Practice - {a['subject_name']}" if a.get("subject_name") else "Daily Practice"
+
+
+def _card(attempt_id, kind, name, test_type, submitted_at, seconds, correct, wrong, skipped, score, max_score) -> dict:
+    text = _number(score)
+    return {
+        "id": attempt_id, "kind": kind, "title": _title(name), "typeLabel": _type_label(test_type).upper(),
+        "submittedAt": _iso(submitted_at), "duration": _duration(seconds),
+        "correct": correct, "wrong": wrong, "skipped": skipped,
+        "score": text, "max": _number(max_score), "band": _band(score or 0, max_score),
+        "scoreSize": 11 if len(text) > 6 else 13 if len(text) > 4 else 16,
+    }
+
+
+async def _recent(user: dict) -> list:
+    history = await test_attempts.get_attempt_history(
+        test_source=None, test_type=None, test_id=None, skip=0, limit=5, current_user=user)
+    cards = [_card(a["attempt_id"], None, a["test_name"], a["test_type"], a["submitted_at"], a["time_taken_seconds"],
+                   a["correct_count"] + (a["partial_count"] or 0), a["wrong_count"], a["unanswered"],
+                   a["score"], a["max_score"]) for a in history["data"]]
+    practice = []
+    pyq_done = await pyq.list_attempts(status_filter="submitted", paper_slug=None, skip=0, limit=5, current_user=user)
+    dpp_done = await dpp.list_attempts(status_filter="submitted", skip=0, limit=5, current_user=user)
+    for kind, result, label in (("pyq", pyq_done, "Previous Year Paper"), ("dpp", dpp_done, "Daily Practice")):
+        practice += [_card(a["attempt_id"], kind, _practice_name(a, kind), label, a.get("submitted_at") or a["started_at"],
+                           a.get("time_spent_sec"), a.get("correct_count") or 0, a.get("wrong_count") or 0,
+                           a.get("unanswered") or 0, a.get("score") or 0, a.get("max_score") or 0)
+                     for a in result["data"]]
+    return sorted(cards + practice, key=lambda c: _ms(c["submittedAt"]), reverse=True)[:5]
+
+
+async def _open_practice(user: dict) -> dict:
+    found = []
+    pyq_open = await pyq.list_attempts(status_filter="in_progress", paper_slug=None, skip=0, limit=20, current_user=user)
+    dpp_open = await dpp.list_attempts(status_filter="in_progress", skip=0, limit=20, current_user=user)
+    for kind, result in (("pyq", pyq_open), ("dpp", dpp_open)):
+        found += [(kind, a) for a in result["data"] if (a.get("remaining_seconds") or 0) > 0]
+    if not found:
+        return {"count": 0, "latest": None}
+    kind, a = max(found, key=lambda item: _ms(item[1]["started_at"]))
+    return {"count": len(found), "latest": {
+        "kind": kind, "attemptId": a["attempt_id"], "startedAt": _ms(a["started_at"]),
+        "title": (a.get("paper_title") or "Paper") if kind == "pyq" else f"Daily Practice - {a.get('subject_name') or ''}",
+        "answered": a["answered_count"], "total": a["total_questions"],
+    }}
+
+
+async def _daily(user: dict) -> dict | None:
+    sets = (await dpp.get_today(current_user=user))["data"]["sets"]
+    if not sets:
+        return None
+    going = next((s for s in sets if s["status"] == "in_progress"), None)
+    return {
+        "count": len(sets), "questions": sets[0]["question_count"],
+        "done": sum(s["status"] == "submitted" for s in sets),
+        "resumeSubject": (going.get("subject_name") or "") if going else None,
+    }
+
+
+async def _papers(user: dict) -> dict | None:
+    papers = (await pyq.list_papers(current_user=user))["data"]
+    if not papers:
+        return None
+    years = [p["year"] for p in papers]
+    return {"count": len(papers), "from": min(years), "to": max(years)}
+
+
+@router.get("/screens/home/data", response_model=APIResponse[Dict[str, Any]])
+async def home_data(user: dict = Depends(get_current_active_user)):
+    streak = (await dpp.get_streak(current_user=user))["data"]
+    letters = "MTWTFSS"
+    streak["week"] = [{**day, "letter": letters[i % 7]} for i, day in enumerate(streak["week"])]
+    return APIResponse(message="OK", data={
+        "recent": await _recent(user), "openPractice": await _open_practice(user),
+        "daily": await _daily(user), "papers": await _papers(user), "streak": streak,
+    })
