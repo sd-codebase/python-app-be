@@ -404,7 +404,7 @@ async def generate_test(
     """
     db = get_database()
 
-    # At most 3 unfinished tests/papers (previous-year paper attempts count too; daily practice does not)
+    # At most MAX_UNFINISHED unfinished tests/papers (previous-year paper attempts count too; daily practice does not)
     await ensure_can_start_new(db, current_user["id"])
 
     # Fetch the set test format

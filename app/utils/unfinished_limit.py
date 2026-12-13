@@ -1,4 +1,4 @@
-"""The "3 unfinished tests" limit.
+"""The "unfinished tests" limit.
 
 An unfinished item is a generated test (full mock, subject or chapter test) that was not submitted, or a
 previous-year paper attempt that is in progress and whose timer has not run out. Daily practice is deliberately
@@ -8,7 +8,7 @@ from datetime import datetime
 
 from fastapi import HTTPException, status
 
-MAX_UNFINISHED = 3
+MAX_UNFINISHED = 5
 
 
 async def unfinished_count(db, user_id: str) -> int:
@@ -29,5 +29,5 @@ async def ensure_can_start_new(db, user_id: str) -> None:
     if await unfinished_count(db, user_id) >= MAX_UNFINISHED:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You have 3 or more unfinished tests or papers. Please complete or delete one before starting a new one.",
+            detail=f"You have {MAX_UNFINISHED} or more unfinished tests or papers. Please complete or delete one before starting a new one.",
         )

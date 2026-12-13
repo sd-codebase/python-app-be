@@ -233,7 +233,7 @@ async def get_paper(slug: str, current_user: dict = Depends(get_current_active_u
 @router.post("/papers/{slug}/start", response_model=APIResponse[Dict[str, Any]], status_code=201)
 async def start_attempt(slug: str, current_user: dict = Depends(get_current_active_user)):
     """Start a new attempt. An unfinished attempt on the same paper is resumed instead (always allowed);
-    a new one is refused while the user has 3 unfinished tests/papers."""
+    a new one is refused while the user has MAX_UNFINISHED unfinished tests/papers."""
     db = get_database()
     paper = await _published_paper(db, slug)
 
@@ -241,7 +241,7 @@ async def start_attempt(slug: str, current_user: dict = Depends(get_current_acti
     if ongoing:
         return {"data": await _attempt_payload(db, ongoing, paper), "message": "Resuming existing attempt"}
 
-    # A new attempt counts toward the same limit of 3 unfinished tests/papers as generated tests
+    # A new attempt counts toward the same limit of unfinished tests/papers as generated tests
     await ensure_can_start_new(db, current_user["id"])
 
     total = await db.pyq_questions.count_documents({"paper_id": paper["id"]})
