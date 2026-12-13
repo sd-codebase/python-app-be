@@ -10,4 +10,4 @@ ADMIN_URL="postgresql://owner:${DB_OWNER_PASSWORD}@db:5432/emt_test"
 API_URL_DB="postgresql://api:${DB_API_PASSWORD}@db:5432/emt_test"
 dc run --rm -T --build -e ADMIN_DATABASE_URL="$ADMIN_URL" migrate >/dev/null
 dc run --rm -T -e ADMIN_DATABASE_URL="$ADMIN_URL" -e DATABASE_URL="$API_URL_DB" -e API_URL=http://127.0.0.1:8000 api sh -c \
-  'uvicorn app.main:app --host 127.0.0.1 --port 8000 --log-level warning & sleep 3; python -m pytest -q -p no:warnings tests/test_pg_layer.py tests/test_ui_config.py tests/test_otp.py tests/test_double_submit.py tests/test_limit.py'
+  'uvicorn app.main:app --host 127.0.0.1 --port 8000 --log-level warning & sleep 3; python -m pytest -q -p no:warnings tests/test_pg_layer.py tests/test_ui_config.py tests/test_screens.py tests/test_otp.py tests/test_double_submit.py tests/test_limit.py'

@@ -2,7 +2,7 @@
 
 `GET /public/screens/{name}` is the layout: every element, style, text, data source and action.
 `GET /screens/{name}/data` is what one signed-in student sees in it.
-The layout is the file in app/screens, unless this app has its own saved copy.
+Layouts live in the database, per app, with every version kept (table ui_screens).
 """
 import json
 import re
@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pymongo.errors import DuplicateKeyError
 
 from app.database import get_database
 from app.dependencies import get_current_active_user, require_admin
@@ -58,35 +59,74 @@ def _default(name: str) -> Dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-async def _saved(db) -> Dict[str, Any]:
-    doc = await db.ui_configs.find_one({"key": "ui"}, {"_id": 0}) or {}
-    return doc.get("screens") or {}
+async def _latest(db, name: str) -> dict | None:
+    return await db.ui_screens.find_one({"name": name}, {"_id": 0}, sort=[("version", -1)])
+
+
+async def _publish(db, name: str, screen: dict, source: str, by: str | None = None) -> dict:
+    """Add the next version. Old versions are kept, so any of them can be brought back."""
+    for attempt in (1, 2, 3):
+        last = await _latest(db, name)
+        row = {"name": name, "version": (last["version"] if last else 0) + 1, "screen": screen,
+               "source": source, "created_by": by, "created_at": datetime.utcnow()}
+        try:
+            await db.ui_screens.insert_one(dict(row))
+            return row
+        except DuplicateKeyError:
+            if attempt == 3:
+                raise  # someone else published at the same moment, three times over
+
+
+async def _current(db, name: str) -> dict:
+    """What the apps get: the newest version in the database. The file only fills the database: the
+    first time, and again when it changes while this app is still on the default."""
+    default = _default(name)
+    last = await _latest(db, name)
+    if last is None or (last["source"] == "default" and last["screen"] != default):
+        try:
+            last = await _publish(db, name, default, "default")
+        except DuplicateKeyError:
+            last = await _latest(db, name)
+    return last
 
 
 @router.get("/public/screens/{name}", response_model=APIResponse[Dict[str, Any]])
 @limiter.limit("240/minute")
 async def get_screen(request: Request, name: str):
-    default = _default(name)
-    return APIResponse(message="OK", data=(await _saved(get_database())).get(name) or default)
+    return APIResponse(message="OK", data=(await _current(get_database(), name))["screen"])
+
+
+@router.get("/admin/screens/{name}/versions", response_model=APIResponse[list])
+async def screen_versions(name: str, admin: dict = Depends(require_admin)):
+    db = get_database()
+    await _current(db, name)
+    rows = await db.ui_screens.find({"name": name}, {"_id": 0, "screen": 0}).sort("version", -1).to_list(length=100)
+    return APIResponse(message="OK", data=rows)
 
 
 @router.put("/admin/screens/{name}", response_model=APIResponse[Dict[str, Any]])
 async def save_screen(name: str, screen: Dict[str, Any], admin: dict = Depends(require_admin)):
-    """Give this app its own layout. An empty object goes back to the default."""
-    _default(name)
+    """Publish a new layout for this app. An empty object goes back to the default."""
+    default = _default(name)
     if screen:
         try:
             validate(screen, name)
         except (ValueError, AttributeError, TypeError) as error:
             raise HTTPException(status_code=422, detail=str(error))
+    row = await _publish(get_database(), name, screen or default, "saved" if screen else "default", admin["id"])
+    return APIResponse(message="Saved", data={"version": row["version"]})
+
+
+@router.post("/admin/screens/{name}/versions/{version}/publish", response_model=APIResponse[Dict[str, Any]])
+async def republish(name: str, version: int, admin: dict = Depends(require_admin)):
+    """Roll back: an older version becomes the newest one."""
+    _default(name)
     db = get_database()
-    screens = await _saved(db)
-    screens.pop(name, None)
-    if screen:
-        screens[name] = screen
-    await db.ui_configs.update_one({"key": "ui"}, {"$set": {"screens": screens, "updated_at": datetime.utcnow()}},
-                                   upsert=True)
-    return APIResponse(message="Saved", data=screen)
+    old = await db.ui_screens.find_one({"name": name, "version": version}, {"_id": 0})
+    if not old:
+        raise HTTPException(status_code=404, detail="No such version")
+    row = await _publish(db, name, old["screen"], "saved", admin["id"])
+    return APIResponse(message="Published", data={"version": row["version"]})
 
 
 # ---------- home ----------

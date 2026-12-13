@@ -8,7 +8,7 @@ if [ "$1" = restore ]; then
   imp() { dc run --rm -T -e SOURCE_MONGODB_URL=mongodb://refmongo:27017 import python -m app.tools.import_content "$@"; }
   imp --users
   imp --only=predefined_tests,offer_banner
-  dc exec -T db psql -q -U owner -d emt -c "DELETE FROM ui_configs"
+  dc exec -T db psql -q -U owner -d emt -c "DELETE FROM ui_configs" -c "DELETE FROM ui_screens"
   docker restart emt-v2-api-1 >/dev/null   # forget rate-limit counts
 fi
 if [ "$1" = restore ]; then
