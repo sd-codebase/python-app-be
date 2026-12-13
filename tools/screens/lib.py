@@ -114,7 +114,7 @@ def header(title, chip_label=None):
                 shadow="raised")
 
 
-def announcements():
+def announcements(inset=True):
     """Notes an admin posts for this screen."""
     tone = "{{note.tone == 'warning' ? '$status.warning.%s' : note.tone == 'success' ? '$status.success.%s' : '$brand.%s'}}"
     ink = tone % ("ink", "ink", "pInk")
@@ -128,7 +128,7 @@ def announcements():
                      if_="{{note.action}}", onPress="{{note.action}}", role="button",
                      hitSlop={"top": 10, "bottom": 10, "left": 8, "right": 8}),
                for_="{{announcements}}", as_="note")
-    return view({"gap": 6, "marginBottom": 8, "paddingHorizontal": 20}, one, if_="{{announcements.length > 0}}")
+    return view({"gap": 6, "marginBottom": 8, "paddingHorizontal": 20 if inset else 0}, one, if_="{{announcements.length > 0}}")
 
 
 def shell(title, chip_label, *body, banners=False):

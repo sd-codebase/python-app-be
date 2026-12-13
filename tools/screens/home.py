@@ -74,7 +74,7 @@ components["activityCard"]=view({"flexDirection":"row","gap":10,"alignItems":"fl
         roundbtn("Review","EyeIcon",22,"{{card.kind ? practiceReview : testReview}}",True)))),
   shadow="card", vars={
     "practiceResult":nav("PracticeResult",kind="{{card.kind}}",attemptId="{{card.id}}"),
-    "testAnalysis":{"type":"native","name":"openAnalysis","attemptId":"{{card.id}}"},
+    "testAnalysis":{"type":"navigate","screen":"Analysis","params":{"attemptId":"{{card.id}}"}},
     "practiceReview":nav("PracticeReview",kind="{{card.kind}}",attemptId="{{card.id}}"),
     "testReview":nav("Review",attemptId="{{card.id}}")})
 
