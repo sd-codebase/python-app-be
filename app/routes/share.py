@@ -6,8 +6,9 @@ share_messages (written in advance, one document per test, plus one for sharing 
 {test_type, ref_id, ref_name, lang, messages: [{text, active}]}. ref_id is the course (full_mock) /
 subject / chapter / topic id, the paper slug (pyq), "<MMDD>:<subject_key>" (dpp) or "app" (app).
 
-share_config (one document): {id: "links", android_url, ios_url, web_url, card_line}.
-An app that is not on a store yet simply has no URL for it (web_url is used if set).
+The link under every shared message is the website's /get/<app> page. That page asks /share/links
+for the store pages kept in share_config (one document): {id: "links", android_url, ios_url,
+card_line}; a URL is left empty while an app is not on that store.
 """
 
 import random
@@ -15,6 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from app.config import settings
 from app.database import get_database
 from app.dependencies import get_current_active_user
 from app.models.response import APIResponse
@@ -46,30 +48,39 @@ def pick_message(doc: Optional[dict]) -> Optional[str]:
     return random.choice(texts) if texts else None
 
 
-def pick_link(config: Optional[dict], platform: str) -> Optional[str]:
-    """The stored link for this platform, else the web one; None when neither is set."""
-    config = config or {}
-    own = config.get(f"{platform}_url") if platform in ("android", "ios") else None
-    return (own or config.get("web_url") or "").strip() or None
+def share_link() -> str:
+    """This app's /get page. The database name without hyphens is the app's name on the site."""
+    app = "jeemain" if settings.database_name == "jee-mains" else settings.database_name.replace("-", "")
+    return f"{settings.share_link_base}/{app}"
 
 
-Platform = Query("android", pattern="^(android|ios|web)$")
+def stored(config: Optional[dict], field: str) -> Optional[str]:
+    """A link from share_config; None when it is not set."""
+    return ((config or {}).get(field) or "").strip() or None
+
+
+@router.get("/links", response_model=APIResponse[Dict[str, Any]])
+async def store_links():
+    """Public: the website's /get/<app> page asks which store pages exist."""
+    config = await get_database().share_config.find_one({"id": "links"})
+    return {
+        "data": {"android_url": stored(config, "android_url"), "ios_url": stored(config, "ios_url")},
+        "message": "Store links retrieved successfully",
+    }
 
 
 @router.get("/app", response_model=APIResponse[Dict[str, Any]])
-async def share_app(platform: str = Platform, current_user: dict = Depends(get_current_active_user)):
+async def share_app(current_user: dict = Depends(get_current_active_user)):
     """Sharing the app itself (Profile)."""
     db = get_database()
     message = pick_message(await db.share_messages.find_one({"test_type": "app", "ref_id": "app"}))
-    link = pick_link(await db.share_config.find_one({"id": "links"}), platform)
-    return {"data": {"message": message, "link": link}, "message": "Share details retrieved successfully"}
+    return {"data": {"message": message, "link": share_link()}, "message": "Share details retrieved successfully"}
 
 
 @router.get("/message", response_model=APIResponse[Dict[str, Any]])
 async def share_message(
     attempt_id: str,
     kind: str = Query("test", pattern="^(test|pyq|dpp)$"),
-    platform: str = Platform,
     current_user: dict = Depends(get_current_active_user),
 ):
     """Sharing the result of one of the user's own attempts. Any field can be null (the app copes)."""
@@ -87,6 +98,6 @@ async def share_message(
         message = pick_message(await db.share_messages.find_one({"test_type": key[0], "ref_id": key[1]}))
     config = await db.share_config.find_one({"id": "links"}) or {}
     return {
-        "data": {"message": message, "link": pick_link(config, platform), "card_line": config.get("card_line")},
+        "data": {"message": message, "link": share_link(), "card_line": config.get("card_line")},
         "message": "Share details retrieved successfully",
     }
