@@ -25,7 +25,7 @@ router = APIRouter(tags=["screens"])
 _DIR = Path(__file__).resolve().parent.parent / "screens"
 _NAME = re.compile(r"^[a-z][A-Za-z0-9_]{0,40}$")
 # what the engine in the apps can paint; an app ignores a type it does not know
-ELEMENTS = {"view", "text", "touch", "scroll", "icon", "gradient", "spinner", "ad", "sheet", "ring", "statusbar"}
+ELEMENTS = {"view", "text", "touch", "scroll", "icon", "gradient", "spinner", "ad", "sheet", "ring", "statusbar", "gauge", "modal"}
 
 
 def validate(screen: Dict[str, Any], name: str, shared: Dict[str, Any] | None = None) -> None:
@@ -66,10 +66,13 @@ def _validate_kit(kit: Dict[str, Any]) -> None:
         raise ValueError("icons and components must be objects")
 
 
-def _default(name: str) -> Dict[str, Any]:
-    path = _DIR / f"{name}.json"
-    if not _NAME.match(name) or not path.is_file():
+def _default(name: str) -> Dict[str, Any] | None:
+    """The layout shipped with the server; None for a screen that exists only in the database."""
+    if not _NAME.match(name):
         raise HTTPException(status_code=404, detail="Screen not found")
+    path = _DIR / f"{name}.json"
+    if not path.is_file():
+        return None
     screen = json.loads(path.read_text(encoding="utf-8"))
     if name == "kit":
         colors = json.loads((_DIR / "colors.json").read_text(encoding="utf-8"))[current_app_id()]
@@ -101,7 +104,10 @@ async def _current(db, name: str) -> dict:
     first time, and again when it changes while this app is still on the default."""
     default = _default(name)
     last = await _latest(db, name)
-    if last is None or (last["source"] == "default" and last["screen"] != default):
+    if default is None:
+        if last is None:
+            raise HTTPException(status_code=404, detail="Screen not found")
+    elif last is None or (last["source"] == "default" and last["screen"] != default):
         try:
             last = await _publish(db, name, default, "default")
         except DuplicateKeyError:
@@ -133,6 +139,8 @@ async def save_screen(name: str, screen: Dict[str, Any], admin: dict = Depends(r
             validate(screen, name, shared)
         except (ValueError, AttributeError, TypeError) as error:
             raise HTTPException(status_code=422, detail=str(error))
+    elif default is None:
+        raise HTTPException(status_code=404, detail="This screen has no default to go back to")
     row = await _publish(get_database(), name, screen or default, "saved" if screen else "default", admin["id"])
     return APIResponse(message="Saved", data={"version": row["version"]})
 
@@ -140,13 +148,103 @@ async def save_screen(name: str, screen: Dict[str, Any], admin: dict = Depends(r
 @router.post("/admin/screens/{name}/versions/{version}/publish", response_model=APIResponse[Dict[str, Any]])
 async def republish(name: str, version: int, admin: dict = Depends(require_admin)):
     """Roll back: an older version becomes the newest one."""
-    _default(name)
+    _default(name)  # refuses a bad name
     db = get_database()
     old = await db.ui_screens.find_one({"name": name, "version": version}, {"_id": 0})
     if not old:
         raise HTTPException(status_code=404, detail="No such version")
     row = await _publish(db, name, old["screen"], "saved", admin["id"])
     return APIResponse(message="Published", data={"version": row["version"]})
+
+
+# ---------- result of a test, paper or daily set ----------
+
+def _accuracy(correct: int, wrong: int, partial: int = 0, results: list | None = None) -> float:
+    """(fully correct + partial credit) / attempted. A partial answer is worth its marks over the full
+    marks of a correct answer of the same type in the attempt; half when that cannot be worked out."""
+    attempted = correct + wrong + partial
+    if attempted <= 0:
+        return 0
+    credit = 0.0
+    if partial > 0:
+        results = results or []
+        full: dict = {}
+        for r in results:
+            if r.get("status") == "correct" and (r.get("marks_awarded") or 0) > 0:
+                full[r.get("type") or ""] = max(full.get(r.get("type") or "", 0), r["marks_awarded"])
+        counted = 0
+        for r in results:
+            if r.get("status") != "partial":
+                continue
+            top, got = full.get(r.get("type") or ""), r.get("marks_awarded") or 0
+            credit += min(1, got / top) if top and got > 0 else 0.5
+            counted += 1
+        credit += max(0, partial - counted) * 0.5
+    return min(100, (correct + credit) / attempted * 100)
+
+
+def _plain(n) -> str:
+    n = float(n or 0)
+    return str(int(n)) if n.is_integer() else repr(n)
+
+
+def _result(a: dict, *, title: str, badge: str, correct: int, wrong: int, unanswered: int, seconds, accuracy: float) -> dict:
+    total = int(seconds or 0)
+    h, m, s = total // 3600, total % 3600 // 60, total % 60
+    return {
+        "title": _title(title), "badge": badge, "score": _plain(a.get("score")), "max": _plain(a.get("max_score")),
+        "accuracy": accuracy, "accuracyText": f"{accuracy:.1f}",
+        "band": "good" if accuracy >= 70 else "average" if accuracy >= 40 else "poor",
+        "correct": correct, "wrong": wrong, "unanswered": unanswered,
+        "time": f"{h}h {m}m" if h else f"{m}m {s}s", "rank": None, "date": None, "subjects": [], "notCounted": 0,
+    }
+
+
+@router.get("/screens/result/data", response_model=APIResponse[Dict[str, Any]])
+async def test_result_data(attempt_id: str, user: dict = Depends(get_current_active_user)):
+    a = (await test_attempts.get_attempt_detail(attempt_id, current_user=user))["data"]
+    correct = a["correct_count"] + (a["partial_count"] or 0)
+    result = _result(a, title=a["test_name"], badge=_type_label(a["test_type"]), correct=correct, wrong=a["wrong_count"],
+                     unanswered=a["unanswered"], seconds=a["time_taken_seconds"],
+                     accuracy=_accuracy(a["correct_count"], a["wrong_count"], a["partial_count"] or 0, a["results"])
+                     if a["total_questions"] > 0 else 0)
+    rank = a["rank_prediction"]
+    if rank:
+        result["rank"] = {"percentile": f"{rank['percentile']:.1f}", "lower": rank["rank_range"]["lower"],
+                          "upper": rank["rank_range"]["upper"], "year": rank["prediction_data_year"]}
+    return APIResponse(message="OK", data=result)
+
+
+@router.get("/screens/practice-result/data", response_model=APIResponse[Dict[str, Any]])
+async def practice_result_data(kind: str, attempt_id: str, user: dict = Depends(get_current_active_user)):
+    if kind not in ("pyq", "dpp"):
+        raise HTTPException(status_code=404, detail="No such kind")
+    source = pyq if kind == "pyq" else dpp
+    a = (await source.review_attempt(attempt_id, current_user=user))["data"]
+    if kind == "pyq":
+        number = f" · Attempt {a['attempt_no']}" if a.get("attempt_no") else ""
+        title, badge = f"{a.get('paper_title') or 'Paper'}{number}", "PYQ"
+    else:
+        title, badge = a.get("subject_name") or "Daily Practice", "Daily Practice"
+    correct, wrong = a.get("correct_count") or 0, a.get("wrong_count") or 0
+    result = _result(a, title=title, badge=badge, correct=correct, wrong=wrong, unanswered=a.get("unanswered") or 0,
+                     seconds=a.get("time_spent_sec"),
+                     accuracy=int(correct / (correct + wrong) * 1000 + 0.5) / 10 if correct + wrong else 0)
+    result["paperSlug"] = a.get("paper_slug")
+    if kind == "dpp":
+        result["date"] = str(a["date"]) if a.get("date") else None
+    else:
+        subjects: dict = {}
+        for q in a["questions"]:
+            name = q.get("subject_name") or ""
+            if q.get("is_scored") is False or not name:
+                continue
+            row = subjects.setdefault(name, {"name": name, "got": 0, "max": 0})
+            row["got"] += q.get("marks_awarded") or 0
+            row["max"] += q.get("marks") or 0
+        result["subjects"] = [{**r, "got": _number(r["got"]), "max": _number(r["max"])} for r in subjects.values()]
+        result["notCounted"] = a.get("not_counted") or 0
+    return APIResponse(message="OK", data=result)
 
 
 # ---------- home ----------

@@ -1,0 +1,1168 @@
+{
+ "schema": 1,
+ "screen": "practiceResult",
+ "components": {},
+ "data": {
+  "r": {
+   "source": "api",
+   "path": "/api/screens/practice-result/data?kind={{params.kind}}&attempt_id={{params.attemptId}}"
+  },
+  "announcements": {
+   "source": "announcements",
+   "screen": "result"
+  }
+ },
+ "back": {
+  "if": "{{params.justSubmitted}}",
+  "do": {
+   "type": "when",
+   "test": "{{params.kind == 'dpp'}}",
+   "then": {
+    "type": "backTo",
+    "screen": "Dpp",
+    "orElse": "Home"
+   },
+   "else": {
+    "type": "when",
+    "test": "{{r.paperSlug}}",
+    "then": {
+     "type": "backTo",
+     "screen": "PyqList",
+     "orElse": "Home"
+    },
+    "else": {
+     "type": "backTo",
+     "screen": "Home"
+    }
+   }
+  }
+ },
+ "root": {
+  "type": "view",
+  "style": {
+   "flex": 1
+  },
+  "children": [
+   {
+    "type": "view",
+    "style": {
+     "flex": 1,
+     "backgroundColor": "$neutral.bg"
+    },
+    "if": "{{!r}}",
+    "children": [
+     {
+      "type": "statusbar",
+      "barStyle": "{{env.isDark ? 'light-content' : 'dark-content'}}"
+     },
+     {
+      "type": "view",
+      "style": {
+       "backgroundColor": "$neutral.surface",
+       "paddingTop": "{{env.insetTop}}",
+       "borderBottomWidth": 1,
+       "borderBottomColor": "$neutral.border"
+      },
+      "children": [
+       {
+        "type": "view",
+        "style": {
+         "height": 56,
+         "flexDirection": "row",
+         "alignItems": "center",
+         "paddingHorizontal": 8
+        },
+        "children": [
+         {
+          "type": "touch",
+          "style": {
+           "width": 44,
+           "height": 44,
+           "alignItems": "center",
+           "justifyContent": "center"
+          },
+          "onPress": {
+           "type": "back"
+          },
+          "role": "button",
+          "label": "Back",
+          "children": [
+           {
+            "type": "icon",
+            "name": "appbar-back",
+            "size": 24,
+            "color": "$neutral.text"
+           }
+          ]
+         },
+         {
+          "type": "text",
+          "style": [
+           "$type.h2",
+           {
+            "color": "$neutral.text",
+            "flex": 1
+           }
+          ],
+          "text": "Result",
+          "numberOfLines": 1
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "view",
+      "style": {
+       "alignItems": "center",
+       "justifyContent": "center",
+       "gap": 12,
+       "paddingVertical": 32
+      },
+      "role": "progressbar",
+      "if": "{{!status.r.failed}}",
+      "children": [
+       {
+        "type": "spinner",
+        "size": "large",
+        "color": "$brand.p"
+       },
+       {
+        "type": "text",
+        "style": [
+         "$type.body",
+         {
+          "color": "$neutral.textSecondary"
+         }
+        ],
+        "text": "Loading result..."
+       }
+      ]
+     },
+     {
+      "type": "view",
+      "style": {
+       "alignItems": "center",
+       "paddingVertical": 32,
+       "paddingHorizontal": 24,
+       "gap": 8
+      },
+      "if": "{{status.r.failed}}",
+      "children": [
+       {
+        "type": "view",
+        "style": {
+         "width": 72,
+         "height": 72,
+         "borderRadius": 36,
+         "backgroundColor": "$brand.pTint",
+         "alignItems": "center",
+         "justifyContent": "center",
+         "marginBottom": 8
+        },
+        "children": [
+         {
+          "type": "icon",
+          "name": "inbox",
+          "size": 32,
+          "color": "$brand.pInk"
+         }
+        ]
+       },
+       {
+        "type": "text",
+        "style": [
+         "$type.h2",
+         {
+          "color": "$neutral.text",
+          "textAlign": "center"
+         }
+        ],
+        "text": "Couldn't load the result"
+       },
+       {
+        "type": "text",
+        "style": [
+         "$type.body",
+         {
+          "color": "$neutral.textSecondary",
+          "textAlign": "center"
+         }
+        ],
+        "text": "Check your connection and try again."
+       },
+       {
+        "type": "view",
+        "style": {
+         "marginTop": 12
+        },
+        "children": [
+         {
+          "type": "touch",
+          "style": [
+           {
+            "minHeight": 44,
+            "borderRadius": 999,
+            "paddingHorizontal": 12,
+            "backgroundColor": "$brand.p",
+            "borderColor": "$brand.p",
+            "borderWidth": 1,
+            "alignItems": "center",
+            "justifyContent": "center",
+            "flexDirection": "row",
+            "gap": 8,
+            "opacity": 1
+           },
+           {}
+          ],
+          "onPress": {
+           "type": "reload",
+           "source": "r"
+          },
+          "activeOpacity": 0.8,
+          "role": "button",
+          "label": "Try again",
+          "shadow": "card",
+          "children": [
+           {
+            "type": "text",
+            "style": [
+             "$type.button",
+             {
+              "fontSize": 14
+             },
+             {
+              "color": "#FFFFFF"
+             }
+            ],
+            "text": "Try again",
+            "numberOfLines": 1,
+            "adjustsFontSizeToFit": true,
+            "minimumFontScale": 0.75
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "view",
+    "style": {
+     "flex": 1
+    },
+    "if": "{{r}}",
+    "children": [
+     {
+      "type": "view",
+      "style": {
+       "flex": 1,
+       "backgroundColor": "$neutral.bg"
+      },
+      "children": [
+       {
+        "type": "statusbar",
+        "barStyle": "light-content"
+       },
+       {
+        "type": "view",
+        "style": {
+         "position": "absolute",
+         "top": 0,
+         "left": 0,
+         "right": 0,
+         "height": "{{env.insetTop}}",
+         "backgroundColor": "$brand.p",
+         "zIndex": 50
+        },
+        "pointerEvents": "none"
+       },
+       {
+        "type": "view",
+        "style": [
+         {
+          "borderBottomLeftRadius": "$radius.sheet",
+          "borderBottomRightRadius": "$radius.sheet",
+          "paddingHorizontal": 20,
+          "paddingBottom": 14,
+          "gap": 2,
+          "zIndex": 1
+         },
+         {
+          "backgroundColor": "$neutral.surface",
+          "paddingTop": "{{env.insetTop + 8}}"
+         }
+        ],
+        "shadow": "card",
+        "children": [
+         {
+          "type": "view",
+          "style": {
+           "flexDirection": "row",
+           "justifyContent": "space-between",
+           "alignItems": "center",
+           "minHeight": 48
+          },
+          "children": [
+           {
+            "type": "view",
+            "style": {
+             "flexShrink": 0,
+             "paddingHorizontal": 12,
+             "paddingVertical": 6,
+             "borderRadius": "$radius.pill",
+             "backgroundColor": "$brand.pTint"
+            },
+            "children": [
+             {
+              "type": "text",
+              "style": [
+               "$type.overline",
+               {
+                "color": "$brand.pInk",
+                "fontSize": 11,
+                "lineHeight": 14,
+                "fontWeight": "800",
+                "letterSpacing": 0.7,
+                "textTransform": "uppercase"
+               }
+              ],
+              "text": "{{r.badge}}"
+             }
+            ]
+           },
+           {
+            "type": "touch",
+            "style": {
+             "minHeight": 44,
+             "justifyContent": "center"
+            },
+            "onPress": {
+             "type": "when",
+             "test": "{{params.kind == 'dpp'}}",
+             "then": {
+              "type": "backTo",
+              "screen": "Dpp",
+              "orElse": "Home"
+             },
+             "else": {
+              "type": "when",
+              "test": "{{r.paperSlug}}",
+              "then": {
+               "type": "backTo",
+               "screen": "PyqList",
+               "orElse": "Home"
+              },
+              "else": {
+               "type": "backTo",
+               "screen": "Home"
+              }
+             }
+            },
+            "activeOpacity": 0.7,
+            "role": "button",
+            "label": "Close",
+            "children": [
+             {
+              "type": "view",
+              "style": {
+               "height": 44,
+               "flexDirection": "row",
+               "alignItems": "center",
+               "gap": 6,
+               "paddingHorizontal": 14,
+               "borderRadius": "$radius.pill",
+               "borderWidth": 1,
+               "borderColor": "$neutral.border",
+               "backgroundColor": "$neutral.surface"
+              },
+              "children": [
+               {
+                "type": "icon",
+                "name": "r-close",
+                "size": 18,
+                "color": "$brand.pInk"
+               },
+               {
+                "type": "text",
+                "style": [
+                 "$type.title",
+                 {
+                  "color": "$brand.pInk",
+                  "fontSize": 14,
+                  "fontWeight": "700"
+                 }
+                ],
+                "text": "Close",
+                "numberOfLines": 1
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "text",
+          "style": [
+           "$type.h1",
+           {
+            "color": "$neutral.text",
+            "fontSize": 20,
+            "lineHeight": 26
+           }
+          ],
+          "text": "{{r.title}}{{r.date ? ' · ' + (r.date | day) : ''}}",
+          "numberOfLines": 2
+         }
+        ]
+       },
+       {
+        "type": "ad",
+        "containerStyle": {
+         "marginVertical": 8
+        }
+       },
+       {
+        "type": "view",
+        "style": {
+         "gap": 6,
+         "marginBottom": 8,
+         "paddingHorizontal": 0
+        },
+        "if": "{{announcements.length > 0}}",
+        "children": [
+         {
+          "type": "view",
+          "style": {
+           "backgroundColor": "{{note.tone == 'warning' ? '$status.warning.bg' : note.tone == 'success' ? '$status.success.bg' : '$brand.pTint'}}",
+           "borderRadius": 16,
+           "borderLeftWidth": 4,
+           "borderLeftColor": "{{note.tone == 'warning' ? '$status.warning.solid' : note.tone == 'success' ? '$status.success.solid' : '$brand.p'}}",
+           "paddingVertical": 10,
+           "paddingLeft": 14,
+           "paddingRight": 8,
+           "flexDirection": "row",
+           "alignItems": "center",
+           "gap": 8
+          },
+          "for": "{{announcements}}",
+          "as": "note",
+          "children": [
+           {
+            "type": "text",
+            "style": {
+             "flex": 1,
+             "color": "{{note.tone == 'warning' ? '$status.warning.ink' : note.tone == 'success' ? '$status.success.ink' : '$brand.pInk'}}",
+             "fontSize": 13,
+             "lineHeight": 18,
+             "fontWeight": "600"
+            },
+            "text": "{{note.text}}"
+           },
+           {
+            "type": "touch",
+            "style": {
+             "minHeight": 36,
+             "justifyContent": "center",
+             "paddingHorizontal": 6
+            },
+            "if": "{{note.action}}",
+            "onPress": "{{note.action}}",
+            "role": "button",
+            "hitSlop": {
+             "top": 10,
+             "bottom": 10,
+             "left": 8,
+             "right": 8
+            },
+            "children": [
+             {
+              "type": "text",
+              "style": {
+               "color": "{{note.tone == 'warning' ? '$status.warning.ink' : note.tone == 'success' ? '$status.success.ink' : '$brand.pInk'}}",
+               "fontSize": 13,
+               "fontWeight": "800",
+               "textDecorationLine": "underline"
+              },
+              "text": "{{note.actionLabel}}"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "scroll",
+        "style": {
+         "flex": 1
+        },
+        "contentStyle": {
+         "paddingHorizontal": 16,
+         "paddingTop": 12,
+         "paddingBottom": 16,
+         "gap": 12
+        },
+        "children": [
+         {
+          "type": "view",
+          "style": {
+           "borderRadius": "$radius.sheet",
+           "backgroundColor": "{{r.band == 'good' ? '#4CAF50' : r.band == 'average' ? '#FF9800' : '#F44336'}}"
+          },
+          "shadow": "raised",
+          "label": "Your score",
+          "children": [
+           {
+            "type": "view",
+            "style": {
+             "borderRadius": "$radius.sheet",
+             "overflow": "hidden",
+             "paddingHorizontal": 20,
+             "paddingVertical": 18
+            },
+            "children": [
+             {
+              "type": "gradient",
+              "from": "{{r.band == 'good' ? '#4CAF50' : r.band == 'average' ? '#FF9800' : '#F44336'}}",
+              "to": "{{r.band == 'good' ? '#66BB6A' : r.band == 'average' ? '#FFB74D' : '#EF5350'}}"
+             },
+             {
+              "type": "view",
+              "style": {
+               "position": "absolute",
+               "width": 150,
+               "height": 150,
+               "borderRadius": 75,
+               "backgroundColor": "rgba(255,255,255,0.22)",
+               "right": -44,
+               "top": -56
+              },
+              "pointerEvents": "none"
+             },
+             {
+              "type": "view",
+              "style": {
+               "position": "absolute",
+               "width": 90,
+               "height": 90,
+               "borderRadius": 45,
+               "backgroundColor": "rgba(255,255,255,0.22)",
+               "left": -30,
+               "bottom": -40
+              },
+              "pointerEvents": "none"
+             },
+             {
+              "type": "text",
+              "style": {
+               "color": "{{r.band == 'good' ? '#0B2A10' : r.band == 'average' ? '#2B1600' : '#140000'}}",
+               "fontSize": 13,
+               "fontWeight": "800",
+               "letterSpacing": 0.8,
+               "textTransform": "uppercase"
+              },
+              "text": "Your Score"
+             },
+             {
+              "type": "view",
+              "style": {
+               "flexDirection": "row",
+               "alignItems": "center",
+               "justifyContent": "space-between",
+               "marginTop": 6
+              },
+              "children": [
+               {
+                "type": "view",
+                "style": {
+                 "flexShrink": 1
+                },
+                "children": [
+                 {
+                  "type": "text",
+                  "style": [
+                   "$type.numeral",
+                   {
+                    "color": "{{r.band == 'good' ? '#0B2A10' : r.band == 'average' ? '#2B1600' : '#140000'}}",
+                    "fontSize": 56,
+                    "lineHeight": 64,
+                    "fontWeight": "800",
+                    "letterSpacing": -2
+                   }
+                  ],
+                  "text": "{{r.score}}",
+                  "children": [
+                   {
+                    "type": "text",
+                    "style": {
+                     "fontSize": 24,
+                     "fontWeight": "700",
+                     "letterSpacing": 0
+                    },
+                    "text": "/{{r.max}}"
+                   }
+                  ]
+                 },
+                 {
+                  "type": "text",
+                  "style": {
+                   "color": "{{r.band == 'good' ? '#0B2A10' : r.band == 'average' ? '#2B1600' : '#140000'}}",
+                   "fontSize": 15,
+                   "fontWeight": "800",
+                   "marginTop": 4
+                  },
+                  "text": "{{r.accuracyText}}% Accuracy"
+                 }
+                ]
+               },
+               {
+                "type": "gauge",
+                "value": "{{r.accuracy}}",
+                "size": 108,
+                "width": 11,
+                "color": "{{r.band == 'good' ? '#0B2A10' : r.band == 'average' ? '#2B1600' : '#140000'}}",
+                "trackColor": "{{r.band == 'good' ? 'rgba(11,42,16,0.22)' : r.band == 'average' ? 'rgba(43,22,0,0.22)' : 'rgba(20,0,0,0.22)'}}",
+                "label": "{{r.accuracyText}} percent accuracy",
+                "children": [
+                 {
+                  "type": "text",
+                  "style": {
+                   "color": "{{r.band == 'good' ? '#0B2A10' : r.band == 'average' ? '#2B1600' : '#140000'}}",
+                   "fontSize": 18,
+                   "lineHeight": 24,
+                   "fontWeight": "800",
+                   "letterSpacing": -0.4
+                  },
+                  "text": "{{r.accuracyText}}%"
+                 },
+                 {
+                  "type": "text",
+                  "style": {
+                   "color": "{{r.band == 'good' ? '#0B2A10' : r.band == 'average' ? '#2B1600' : '#140000'}}",
+                   "fontSize": 10,
+                   "fontWeight": "800",
+                   "letterSpacing": 0.6,
+                   "textTransform": "uppercase"
+                  },
+                  "text": "Accuracy"
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "view",
+          "style": {
+           "flexDirection": "row",
+           "gap": 12
+          },
+          "children": [
+           {
+            "type": "view",
+            "style": [
+             {
+              "flex": 1,
+              "minHeight": 76,
+              "flexDirection": "row",
+              "alignItems": "center",
+              "gap": 10,
+              "paddingHorizontal": 12
+             },
+             {
+              "backgroundColor": "$neutral.surface",
+              "borderColor": "$neutral.border",
+              "borderWidth": 1,
+              "borderRadius": "$radius.xl"
+             }
+            ],
+            "shadow": "card",
+            "children": [
+             {
+              "type": "view",
+              "style": {
+               "width": 40,
+               "height": 40,
+               "borderRadius": 14,
+               "backgroundColor": "$status.success.bg",
+               "alignItems": "center",
+               "justifyContent": "center"
+              },
+              "children": [
+               {
+                "type": "icon",
+                "name": "r-check",
+                "size": 20,
+                "color": "$status.success.ink"
+               }
+              ]
+             },
+             {
+              "type": "view",
+              "style": {
+               "flex": 1
+              },
+              "children": [
+               {
+                "type": "text",
+                "style": [
+                 "$type.caption",
+                 {
+                  "color": "$neutral.textSecondary"
+                 }
+                ],
+                "text": "Correct",
+                "numberOfLines": 1
+               },
+               {
+                "type": "text",
+                "style": [
+                 "$type.numeral",
+                 {
+                  "fontSize": 20,
+                  "lineHeight": 26,
+                  "fontWeight": "800",
+                  "color": "$neutral.text"
+                 }
+                ],
+                "text": "{{r.correct}}",
+                "numberOfLines": 1,
+                "adjustsFontSizeToFit": true
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "view",
+            "style": [
+             {
+              "flex": 1,
+              "minHeight": 76,
+              "flexDirection": "row",
+              "alignItems": "center",
+              "gap": 10,
+              "paddingHorizontal": 12
+             },
+             {
+              "backgroundColor": "$neutral.surface",
+              "borderColor": "$neutral.border",
+              "borderWidth": 1,
+              "borderRadius": "$radius.xl"
+             }
+            ],
+            "shadow": "card",
+            "children": [
+             {
+              "type": "view",
+              "style": {
+               "width": 40,
+               "height": 40,
+               "borderRadius": 14,
+               "backgroundColor": "$status.error.bg",
+               "alignItems": "center",
+               "justifyContent": "center"
+              },
+              "children": [
+               {
+                "type": "icon",
+                "name": "r-close",
+                "size": 20,
+                "color": "$status.error.ink"
+               }
+              ]
+             },
+             {
+              "type": "view",
+              "style": {
+               "flex": 1
+              },
+              "children": [
+               {
+                "type": "text",
+                "style": [
+                 "$type.caption",
+                 {
+                  "color": "$neutral.textSecondary"
+                 }
+                ],
+                "text": "Incorrect",
+                "numberOfLines": 1
+               },
+               {
+                "type": "text",
+                "style": [
+                 "$type.numeral",
+                 {
+                  "fontSize": 20,
+                  "lineHeight": 26,
+                  "fontWeight": "800",
+                  "color": "$neutral.text"
+                 }
+                ],
+                "text": "{{r.wrong}}",
+                "numberOfLines": 1,
+                "adjustsFontSizeToFit": true
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "view",
+          "style": {
+           "flexDirection": "row",
+           "gap": 12
+          },
+          "children": [
+           {
+            "type": "view",
+            "style": [
+             {
+              "flex": 1,
+              "minHeight": 76,
+              "flexDirection": "row",
+              "alignItems": "center",
+              "gap": 10,
+              "paddingHorizontal": 12
+             },
+             {
+              "backgroundColor": "$neutral.surface",
+              "borderColor": "$neutral.border",
+              "borderWidth": 1,
+              "borderRadius": "$radius.xl"
+             }
+            ],
+            "shadow": "card",
+            "children": [
+             {
+              "type": "view",
+              "style": {
+               "width": 40,
+               "height": 40,
+               "borderRadius": 14,
+               "backgroundColor": "$neutral.tintGray",
+               "alignItems": "center",
+               "justifyContent": "center"
+              },
+              "children": [
+               {
+                "type": "icon",
+                "name": "r-list",
+                "size": 20,
+                "color": "$neutral.textSecondary"
+               }
+              ]
+             },
+             {
+              "type": "view",
+              "style": {
+               "flex": 1
+              },
+              "children": [
+               {
+                "type": "text",
+                "style": [
+                 "$type.caption",
+                 {
+                  "color": "$neutral.textSecondary"
+                 }
+                ],
+                "text": "Unanswered",
+                "numberOfLines": 1
+               },
+               {
+                "type": "text",
+                "style": [
+                 "$type.numeral",
+                 {
+                  "fontSize": 20,
+                  "lineHeight": 26,
+                  "fontWeight": "800",
+                  "color": "$neutral.text"
+                 }
+                ],
+                "text": "{{r.unanswered}}",
+                "numberOfLines": 1,
+                "adjustsFontSizeToFit": true
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "view",
+            "style": [
+             {
+              "flex": 1,
+              "minHeight": 76,
+              "flexDirection": "row",
+              "alignItems": "center",
+              "gap": 10,
+              "paddingHorizontal": 12
+             },
+             {
+              "backgroundColor": "$neutral.surface",
+              "borderColor": "$neutral.border",
+              "borderWidth": 1,
+              "borderRadius": "$radius.xl"
+             }
+            ],
+            "shadow": "card",
+            "children": [
+             {
+              "type": "view",
+              "style": {
+               "width": 40,
+               "height": 40,
+               "borderRadius": 14,
+               "backgroundColor": "$brand.pTint",
+               "alignItems": "center",
+               "justifyContent": "center"
+              },
+              "children": [
+               {
+                "type": "icon",
+                "name": "r-clock",
+                "size": 20,
+                "color": "$brand.pInk"
+               }
+              ]
+             },
+             {
+              "type": "view",
+              "style": {
+               "flex": 1
+              },
+              "children": [
+               {
+                "type": "text",
+                "style": [
+                 "$type.caption",
+                 {
+                  "color": "$neutral.textSecondary"
+                 }
+                ],
+                "text": "Time Spent",
+                "numberOfLines": 1
+               },
+               {
+                "type": "text",
+                "style": [
+                 "$type.numeral",
+                 {
+                  "fontSize": 20,
+                  "lineHeight": 26,
+                  "fontWeight": "800",
+                  "color": "$neutral.text"
+                 }
+                ],
+                "text": "{{r.time}}",
+                "numberOfLines": 1,
+                "adjustsFontSizeToFit": true
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "view",
+          "style": [
+           {
+            "backgroundColor": "$neutral.surface",
+            "borderColor": "$neutral.border",
+            "borderWidth": 1,
+            "borderStyle": "solid",
+            "borderRadius": 22,
+            "padding": 16
+           },
+           {}
+          ],
+          "shadow": "card",
+          "if": "{{params.kind == 'pyq' && (r.subjects.length || r.notCounted)}}",
+          "children": [
+           {
+            "type": "text",
+            "style": [
+             "$type.h2",
+             {
+              "color": "$neutral.text",
+              "fontSize": 17,
+              "marginBottom": 6
+             }
+            ],
+            "text": "By subject"
+           },
+           {
+            "type": "view",
+            "style": {
+             "flexDirection": "row",
+             "justifyContent": "space-between",
+             "paddingVertical": 8
+            },
+            "for": "{{r.subjects}}",
+            "as": "s",
+            "children": [
+             {
+              "type": "text",
+              "style": [
+               "$type.body",
+               {
+                "color": "$neutral.text"
+               }
+              ],
+              "text": "{{s.name}}"
+             },
+             {
+              "type": "text",
+              "style": [
+               "$type.numeral",
+               {
+                "fontWeight": "800",
+                "color": "$neutral.text"
+               }
+              ],
+              "text": "{{s.got}} / {{s.max}}"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "style": [
+             "$type.caption",
+             {
+              "color": "$neutral.textSecondary",
+              "marginTop": 8
+             }
+            ],
+            "text": "{{r.notCounted}} {{r.notCounted == 1 ? 'question' : 'questions'}} not counted (no official key)",
+            "if": "{{r.notCounted}}"
+           }
+          ]
+         },
+         {
+          "type": "view",
+          "style": [
+           {
+            "backgroundColor": "$neutral.surface",
+            "borderColor": "$neutral.border",
+            "borderWidth": 1,
+            "borderStyle": "solid",
+            "borderRadius": 22,
+            "padding": 16
+           },
+           {}
+          ],
+          "shadow": "card",
+          "if": "{{params.kind == 'dpp'}}",
+          "children": [
+           {
+            "type": "text",
+            "style": [
+             "$type.h2",
+             {
+              "color": "$neutral.text",
+              "fontSize": 17,
+              "marginBottom": 6
+             }
+            ],
+            "text": "Set complete"
+           },
+           {
+            "type": "text",
+            "style": [
+             "$type.body",
+             {
+              "color": "$neutral.textSecondary"
+             }
+            ],
+            "text": "This set can be attempted once. New sets arrive at midnight."
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "view",
+        "style": {
+         "paddingHorizontal": 16,
+         "paddingTop": 12,
+         "backgroundColor": "$neutral.bg",
+         "paddingBottom": "{{(env.insetBottom > 8 ? env.insetBottom : 8) + 12}}"
+        },
+        "children": [
+         {
+          "type": "touch",
+          "style": {
+           "minHeight": 52,
+           "borderRadius": "$radius.pill",
+           "paddingHorizontal": 20,
+           "backgroundColor": "#2E7D32",
+           "borderColor": "#2E7D32",
+           "borderWidth": 1,
+           "alignItems": "center",
+           "justifyContent": "center",
+           "flexDirection": "row",
+           "gap": 8,
+           "alignSelf": "stretch",
+           "opacity": 1
+          },
+          "onPress": {
+           "type": "navigate",
+           "screen": "PracticeReview",
+           "params": {
+            "kind": "{{params.kind}}",
+            "attemptId": "{{params.attemptId}}"
+           }
+          },
+          "activeOpacity": 0.8,
+          "role": "button",
+          "label": "Review Answers",
+          "shadow": "card",
+          "children": [
+           {
+            "type": "text",
+            "style": [
+             "$type.button",
+             {
+              "color": "#FFFFFF"
+             }
+            ],
+            "text": "Review Answers",
+            "numberOfLines": 1,
+            "adjustsFontSizeToFit": true,
+            "minimumFontScale": 0.75
+           },
+           {
+            "type": "view",
+            "children": [
+             {
+              "type": "icon",
+              "name": "r-arrowRight",
+              "size": 20,
+              "color": "#FFFFFF"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

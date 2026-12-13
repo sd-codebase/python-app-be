@@ -220,9 +220,11 @@
      }
     },
     "testAnalysis": {
-     "type": "native",
-     "name": "openAnalysis",
-     "attemptId": "{{card.id}}"
+     "type": "navigate",
+     "screen": "Analysis",
+     "params": {
+      "attemptId": "{{card.id}}"
+     }
     },
     "practiceReview": {
      "type": "navigate",
