@@ -26,6 +26,7 @@ from app.routes import (
     pyq_router,
     public_render_router,
     dpp_router,
+    features_router,
     share_router,
     exam_configs_router,
     global_notifications_router,
@@ -104,6 +105,8 @@ app.include_router(public_render_router, prefix="/api")
 app.include_router(dpp_router, prefix="/api")
 # Share messages for a finished attempt
 app.include_router(share_router, prefix="/api")
+# Feature flags read by the apps
+app.include_router(features_router, prefix="/api")
 # Exam Configurations (admin manages exam data for rank prediction)
 app.include_router(exam_configs_router, prefix="/api")
 app.include_router(global_notifications_router, prefix="/api")
