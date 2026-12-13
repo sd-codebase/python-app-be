@@ -13,6 +13,7 @@ from app.routes.test_attempts import router as test_attempts_router
 from app.routes.public import router as public_router, solutions_router as public_solutions_router, render_router as public_render_router
 from app.routes.pyq import router as pyq_router
 from app.routes.dpp import router as dpp_router
+from app.routes.share import router as share_router
 from app.routes.exam_configs import router as exam_configs_router
 from app.routes.global_notifications import router as global_notifications_router
 from app.routes.activity_logs import router as activity_logs_router, admin_router as admin_activity_logs_router
@@ -38,6 +39,7 @@ __all__ = [
     "public_solutions_router",
     "pyq_router",
     "dpp_router",
+    "share_router",
     "exam_configs_router",
     "global_notifications_router",
     "activity_logs_router",
