@@ -1,0 +1,629 @@
+{
+ "schema": 1,
+ "screen": "pyqList",
+ "components": {},
+ "data": {
+  "papers": {
+   "source": "api",
+   "path": "/api/pyq/papers"
+  },
+  "announcements": {
+   "source": "announcements",
+   "screen": "papers"
+  }
+ },
+ "derive": {
+  "years": {
+   "from": "{{papers}}",
+   "groupBy": "year",
+   "order": "desc"
+  }
+ },
+ "root": {
+  "type": "view",
+  "style": {
+   "flex": 1,
+   "backgroundColor": "$neutral.bg",
+   "paddingBottom": "{{env.insetBottom}}"
+  },
+  "children": [
+   {
+    "type": "statusbar",
+    "barStyle": "light-content"
+   },
+   {
+    "type": "view",
+    "style": {
+     "backgroundColor": "$brand.p",
+     "borderBottomLeftRadius": 34,
+     "borderBottomRightRadius": 34,
+     "zIndex": 1
+    },
+    "shadow": "raised",
+    "children": [
+     {
+      "type": "view",
+      "style": {
+       "borderBottomLeftRadius": 34,
+       "borderBottomRightRadius": 34,
+       "overflow": "hidden"
+      },
+      "children": [
+       {
+        "type": "gradient",
+        "from": "$brand.p",
+        "to": "$brand.pDark",
+        "glow": "$brand.s",
+        "statusBand": true
+       },
+       {
+        "type": "view",
+        "style": {
+         "paddingTop": "{{env.insetTop + 6}}",
+         "paddingHorizontal": 20,
+         "paddingBottom": 20
+        },
+        "children": [
+         {
+          "type": "view",
+          "style": {
+           "flexDirection": "row",
+           "alignItems": "center",
+           "gap": 10,
+           "minHeight": 44
+          },
+          "children": [
+           {
+            "type": "touch",
+            "style": {
+             "width": 44,
+             "height": 44,
+             "borderRadius": 22,
+             "backgroundColor": "rgba(255,255,255,0.18)",
+             "alignItems": "center",
+             "justifyContent": "center"
+            },
+            "onPress": {
+             "type": "back"
+            },
+            "activeOpacity": 0.8,
+            "role": "button",
+            "label": "Back",
+            "children": [
+             {
+              "type": "icon",
+              "name": "DChevronLeftIcon",
+              "size": 22,
+              "color": "#FFFFFF"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "style": [
+             "$type.h1",
+             {
+              "color": "#FFFFFF",
+              "flex": 1,
+              "fontSize": 20
+             }
+            ],
+            "text": "Previous Year Papers",
+            "numberOfLines": 1
+           },
+           {
+            "type": "view",
+            "style": {
+             "backgroundColor": "#FFFFFF",
+             "borderRadius": 999,
+             "paddingHorizontal": 13,
+             "paddingVertical": 7
+            },
+            "if": "{{env.examLabel}}",
+            "children": [
+             {
+              "type": "text",
+              "style": [
+               "$type.caption",
+               {
+                "color": "$brand.pInkOnWhite",
+                "fontWeight": "700"
+               }
+              ],
+              "text": "{{env.examLabel}}",
+              "numberOfLines": 1
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "ad",
+    "containerStyle": {
+     "marginVertical": 8
+    }
+   },
+   {
+    "type": "view",
+    "style": {
+     "gap": 6,
+     "marginBottom": 8,
+     "paddingHorizontal": 20
+    },
+    "if": "{{announcements.length > 0}}",
+    "children": [
+     {
+      "type": "view",
+      "style": {
+       "backgroundColor": "{{note.tone == 'warning' ? '$status.warning.bg' : note.tone == 'success' ? '$status.success.bg' : '$brand.pTint'}}",
+       "borderRadius": 16,
+       "borderLeftWidth": 4,
+       "borderLeftColor": "{{note.tone == 'warning' ? '$status.warning.solid' : note.tone == 'success' ? '$status.success.solid' : '$brand.p'}}",
+       "paddingVertical": 10,
+       "paddingLeft": 14,
+       "paddingRight": 8,
+       "flexDirection": "row",
+       "alignItems": "center",
+       "gap": 8
+      },
+      "for": "{{announcements}}",
+      "as": "note",
+      "children": [
+       {
+        "type": "text",
+        "style": {
+         "flex": 1,
+         "color": "{{note.tone == 'warning' ? '$status.warning.ink' : note.tone == 'success' ? '$status.success.ink' : '$brand.pInk'}}",
+         "fontSize": 13,
+         "lineHeight": 18,
+         "fontWeight": "600"
+        },
+        "text": "{{note.text}}"
+       },
+       {
+        "type": "touch",
+        "style": {
+         "minHeight": 36,
+         "justifyContent": "center",
+         "paddingHorizontal": 6
+        },
+        "if": "{{note.action}}",
+        "onPress": "{{note.action}}",
+        "role": "button",
+        "hitSlop": {
+         "top": 10,
+         "bottom": 10,
+         "left": 8,
+         "right": 8
+        },
+        "children": [
+         {
+          "type": "text",
+          "style": {
+           "color": "{{note.tone == 'warning' ? '$status.warning.ink' : note.tone == 'success' ? '$status.success.ink' : '$brand.pInk'}}",
+           "fontSize": 13,
+           "fontWeight": "800",
+           "textDecorationLine": "underline"
+          },
+          "text": "{{note.actionLabel}}"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "view",
+    "style": {
+     "alignItems": "center",
+     "justifyContent": "center",
+     "gap": 12,
+     "paddingVertical": 32
+    },
+    "role": "progressbar",
+    "if": "{{!papers && !status.papers.failed}}",
+    "children": [
+     {
+      "type": "spinner",
+      "size": "large",
+      "color": "$brand.p"
+     },
+     {
+      "type": "text",
+      "style": [
+       "$type.body",
+       {
+        "color": "$neutral.textSecondary"
+       }
+      ],
+      "text": "Loading papers..."
+     }
+    ]
+   },
+   {
+    "type": "view",
+    "style": {
+     "alignItems": "center",
+     "paddingVertical": 32,
+     "paddingHorizontal": 24,
+     "gap": 8
+    },
+    "if": "{{!papers && status.papers.failed}}",
+    "children": [
+     {
+      "type": "view",
+      "style": {
+       "width": 72,
+       "height": 72,
+       "borderRadius": 36,
+       "backgroundColor": "$brand.pTint",
+       "alignItems": "center",
+       "justifyContent": "center",
+       "marginBottom": 8
+      },
+      "children": [
+       {
+        "type": "icon",
+        "name": "inbox",
+        "size": 32,
+        "color": "$brand.pInk"
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "style": [
+       "$type.h2",
+       {
+        "color": "$neutral.text",
+        "textAlign": "center"
+       }
+      ],
+      "text": "Couldn't load papers"
+     },
+     {
+      "type": "text",
+      "style": [
+       "$type.body",
+       {
+        "color": "$neutral.textSecondary",
+        "textAlign": "center"
+       }
+      ],
+      "text": "Check your connection and try again."
+     },
+     {
+      "type": "view",
+      "style": {
+       "marginTop": 12
+      },
+      "children": [
+       {
+        "type": "touch",
+        "style": [
+         {
+          "minHeight": 44,
+          "borderRadius": 999,
+          "paddingHorizontal": 12,
+          "backgroundColor": "$brand.p",
+          "borderColor": "$brand.p",
+          "borderWidth": 1,
+          "alignItems": "center",
+          "justifyContent": "center",
+          "flexDirection": "row",
+          "gap": 8,
+          "opacity": 1
+         },
+         {}
+        ],
+        "onPress": {
+         "type": "reload",
+         "source": "papers"
+        },
+        "activeOpacity": 0.8,
+        "role": "button",
+        "label": "Try again",
+        "shadow": "card",
+        "children": [
+         {
+          "type": "text",
+          "style": [
+           "$type.button",
+           {
+            "fontSize": 14
+           },
+           {
+            "color": "#FFFFFF"
+           }
+          ],
+          "text": "Try again",
+          "numberOfLines": 1,
+          "adjustsFontSizeToFit": true,
+          "minimumFontScale": 0.75
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "view",
+    "style": {
+     "alignItems": "center",
+     "paddingVertical": 32,
+     "paddingHorizontal": 24,
+     "gap": 8
+    },
+    "if": "{{papers && !papers.length}}",
+    "children": [
+     {
+      "type": "view",
+      "style": {
+       "width": 72,
+       "height": 72,
+       "borderRadius": 36,
+       "backgroundColor": "$brand.pTint",
+       "alignItems": "center",
+       "justifyContent": "center",
+       "marginBottom": 8
+      },
+      "children": [
+       {
+        "type": "icon",
+        "name": "inbox",
+        "size": 32,
+        "color": "$brand.pInk"
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "style": [
+       "$type.h2",
+       {
+        "color": "$neutral.text",
+        "textAlign": "center"
+       }
+      ],
+      "text": "No papers yet"
+     },
+     {
+      "type": "text",
+      "style": [
+       "$type.body",
+       {
+        "color": "$neutral.textSecondary",
+        "textAlign": "center"
+       }
+      ],
+      "text": "Papers will appear here soon."
+     }
+    ]
+   },
+   {
+    "type": "scroll",
+    "contentStyle": {
+     "paddingHorizontal": 16,
+     "paddingBottom": 32
+    },
+    "if": "{{papers.length > 0}}",
+    "children": [
+     {
+      "type": "view",
+      "style": {
+       "borderWidth": 1,
+       "borderRadius": 20,
+       "marginBottom": 10,
+       "overflow": "hidden",
+       "backgroundColor": "$neutral.surface",
+       "borderColor": "{{isOpen ? '$brand.pTint2' : '$neutral.border'}}"
+      },
+      "for": "{{years}}",
+      "as": "year",
+      "vars": {
+       "isOpen": "{{state['open' + year.key] ?? yearIndex == 0}}"
+      },
+      "children": [
+       {
+        "type": "touch",
+        "style": [
+         {
+          "flexDirection": "row",
+          "alignItems": "center",
+          "gap": 10,
+          "paddingHorizontal": 16,
+          "minHeight": 52
+         },
+         {
+          "borderBottomWidth": "{{isOpen ? env.hairline : 0}}",
+          "borderBottomColor": "$neutral.border"
+         }
+        ],
+        "onPress": {
+         "type": "set",
+         "key": "open{{year.key}}",
+         "value": "{{!isOpen}}"
+        },
+        "role": "button",
+        "expanded": "{{isOpen}}",
+        "label": "{{year.key}}, {{year.items.length}} {{year.items.length == 1 ? 'paper' : 'papers'}}",
+        "children": [
+         {
+          "type": "text",
+          "style": [
+           "$type.title",
+           {
+            "color": "$neutral.text",
+            "flex": 1,
+            "fontWeight": "800"
+           }
+          ],
+          "text": "{{year.key}}"
+         },
+         {
+          "type": "view",
+          "style": {
+           "minWidth": 24,
+           "height": 24,
+           "borderRadius": 12,
+           "alignItems": "center",
+           "justifyContent": "center",
+           "paddingHorizontal": 6,
+           "backgroundColor": "$brand.pTint"
+          },
+          "children": [
+           {
+            "type": "text",
+            "style": {
+             "fontSize": 12,
+             "fontWeight": "800",
+             "color": "$brand.pInk"
+            },
+            "text": "{{year.items.length}}"
+           }
+          ]
+         },
+         {
+          "type": "icon",
+          "name": "{{isOpen ? 'chevron-down' : 'chevron-right'}}",
+          "size": 18,
+          "color": "$neutral.text"
+         }
+        ]
+       },
+       {
+        "type": "view",
+        "style": {
+         "padding": 10,
+         "gap": 8
+        },
+        "if": "{{isOpen}}",
+        "children": [
+         {
+          "type": "touch",
+          "style": {
+           "flexDirection": "row",
+           "alignItems": "center",
+           "gap": 8,
+           "borderWidth": 1,
+           "borderRadius": 16,
+           "paddingHorizontal": 14,
+           "paddingVertical": 12,
+           "backgroundColor": "$neutral.surface",
+           "borderColor": "$neutral.border"
+          },
+          "for": "{{year.items}}",
+          "as": "p",
+          "onPress": {
+           "type": "navigate",
+           "screen": "PyqPaper",
+           "params": {
+            "slug": "{{p.slug}}"
+           }
+          },
+          "activeOpacity": 0.8,
+          "role": "button",
+          "label": "{{p.title}}",
+          "children": [
+           {
+            "type": "view",
+            "style": {
+             "flex": 1
+            },
+            "children": [
+             {
+              "type": "view",
+              "style": {
+               "flexDirection": "row",
+               "alignItems": "center",
+               "gap": 8
+              },
+              "children": [
+               {
+                "type": "text",
+                "style": [
+                 "$type.title",
+                 {
+                  "color": "$neutral.text",
+                  "fontWeight": "800",
+                  "flexShrink": 1
+                 }
+                ],
+                "text": "{{p.title}}",
+                "numberOfLines": 2
+               },
+               {
+                "type": "view",
+                "style": {
+                 "alignSelf": "flex-start",
+                 "backgroundColor": "$status.warning.bg",
+                 "borderRadius": 999,
+                 "paddingHorizontal": 9,
+                 "paddingVertical": 3
+                },
+                "if": "{{p.has_in_progress}}",
+                "children": [
+                 {
+                  "type": "text",
+                  "style": [
+                   "$type.overline",
+                   {
+                    "color": "$status.warning.ink",
+                    "fontWeight": "800"
+                   }
+                  ],
+                  "text": "In progress"
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "text",
+              "style": [
+               "$type.caption",
+               {
+                "color": "$neutral.textSecondary",
+                "marginTop": 3
+               }
+              ],
+              "text": "{{p.exam_date ? (p.exam_date | date) + ' · ' : ''}}{{p.total_questions}} Qs · {{p.scored_questions != null && p.scored_questions < p.total_questions ? (p.total_questions - p.scored_questions) + ' not counted' : (p.max_score | score) + ' marks'}}",
+              "children": [
+               {
+                "type": "text",
+                "style": {
+                 "color": "$status.success.ink",
+                 "fontWeight": "800"
+                },
+                "text": " · {{p.best_score != null ? 'Best ' + (p.best_score | score) + ' / ' + (p.max_score | score) : 'Attempted ' + p.attempt_count + 'x'}}",
+                "if": "{{p.attempt_count > 0}}"
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "icon",
+            "name": "chevron-right",
+            "size": 18,
+            "color": "$neutral.textSecondary"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

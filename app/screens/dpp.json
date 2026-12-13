@@ -1,0 +1,596 @@
+{
+ "schema": 1,
+ "screen": "dpp",
+ "components": {},
+ "data": {
+  "today": {
+   "source": "api",
+   "path": "/api/dpp/today"
+  },
+  "announcements": {
+   "source": "announcements",
+   "screen": "daily"
+  }
+ },
+ "derive": {
+  "allDone": {
+   "from": "{{today.sets}}",
+   "every": "{{item.status == 'submitted'}}"
+  }
+ },
+ "root": {
+  "type": "view",
+  "style": {
+   "flex": 1,
+   "backgroundColor": "$neutral.bg",
+   "paddingBottom": "{{env.insetBottom}}"
+  },
+  "children": [
+   {
+    "type": "statusbar",
+    "barStyle": "light-content"
+   },
+   {
+    "type": "view",
+    "style": {
+     "backgroundColor": "$brand.p",
+     "borderBottomLeftRadius": 34,
+     "borderBottomRightRadius": 34,
+     "zIndex": 1
+    },
+    "shadow": "raised",
+    "children": [
+     {
+      "type": "view",
+      "style": {
+       "borderBottomLeftRadius": 34,
+       "borderBottomRightRadius": 34,
+       "overflow": "hidden"
+      },
+      "children": [
+       {
+        "type": "gradient",
+        "from": "$brand.p",
+        "to": "$brand.pDark",
+        "glow": "$brand.s",
+        "statusBand": true
+       },
+       {
+        "type": "view",
+        "style": {
+         "paddingTop": "{{env.insetTop + 6}}",
+         "paddingHorizontal": 20,
+         "paddingBottom": 20
+        },
+        "children": [
+         {
+          "type": "view",
+          "style": {
+           "flexDirection": "row",
+           "alignItems": "center",
+           "gap": 10,
+           "minHeight": 44
+          },
+          "children": [
+           {
+            "type": "touch",
+            "style": {
+             "width": 44,
+             "height": 44,
+             "borderRadius": 22,
+             "backgroundColor": "rgba(255,255,255,0.18)",
+             "alignItems": "center",
+             "justifyContent": "center"
+            },
+            "onPress": {
+             "type": "back"
+            },
+            "activeOpacity": 0.8,
+            "role": "button",
+            "label": "Back",
+            "children": [
+             {
+              "type": "icon",
+              "name": "DChevronLeftIcon",
+              "size": 22,
+              "color": "#FFFFFF"
+             }
+            ]
+           },
+           {
+            "type": "text",
+            "style": [
+             "$type.h1",
+             {
+              "color": "#FFFFFF",
+              "flex": 1,
+              "fontSize": 20
+             }
+            ],
+            "text": "Daily Practice",
+            "numberOfLines": 1
+           },
+           {
+            "type": "view",
+            "style": {
+             "backgroundColor": "#FFFFFF",
+             "borderRadius": 999,
+             "paddingHorizontal": 13,
+             "paddingVertical": 7
+            },
+            "if": "{{today.date | day}}",
+            "children": [
+             {
+              "type": "text",
+              "style": [
+               "$type.caption",
+               {
+                "color": "$brand.pInkOnWhite",
+                "fontWeight": "700"
+               }
+              ],
+              "text": "{{today.date | day}}",
+              "numberOfLines": 1
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "ad",
+    "containerStyle": {
+     "marginVertical": 8
+    }
+   },
+   {
+    "type": "view",
+    "style": {
+     "gap": 6,
+     "marginBottom": 8,
+     "paddingHorizontal": 20
+    },
+    "if": "{{announcements.length > 0}}",
+    "children": [
+     {
+      "type": "view",
+      "style": {
+       "backgroundColor": "{{note.tone == 'warning' ? '$status.warning.bg' : note.tone == 'success' ? '$status.success.bg' : '$brand.pTint'}}",
+       "borderRadius": 16,
+       "borderLeftWidth": 4,
+       "borderLeftColor": "{{note.tone == 'warning' ? '$status.warning.solid' : note.tone == 'success' ? '$status.success.solid' : '$brand.p'}}",
+       "paddingVertical": 10,
+       "paddingLeft": 14,
+       "paddingRight": 8,
+       "flexDirection": "row",
+       "alignItems": "center",
+       "gap": 8
+      },
+      "for": "{{announcements}}",
+      "as": "note",
+      "children": [
+       {
+        "type": "text",
+        "style": {
+         "flex": 1,
+         "color": "{{note.tone == 'warning' ? '$status.warning.ink' : note.tone == 'success' ? '$status.success.ink' : '$brand.pInk'}}",
+         "fontSize": 13,
+         "lineHeight": 18,
+         "fontWeight": "600"
+        },
+        "text": "{{note.text}}"
+       },
+       {
+        "type": "touch",
+        "style": {
+         "minHeight": 36,
+         "justifyContent": "center",
+         "paddingHorizontal": 6
+        },
+        "if": "{{note.action}}",
+        "onPress": "{{note.action}}",
+        "role": "button",
+        "hitSlop": {
+         "top": 10,
+         "bottom": 10,
+         "left": 8,
+         "right": 8
+        },
+        "children": [
+         {
+          "type": "text",
+          "style": {
+           "color": "{{note.tone == 'warning' ? '$status.warning.ink' : note.tone == 'success' ? '$status.success.ink' : '$brand.pInk'}}",
+           "fontSize": 13,
+           "fontWeight": "800",
+           "textDecorationLine": "underline"
+          },
+          "text": "{{note.actionLabel}}"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "view",
+    "style": {
+     "alignItems": "center",
+     "justifyContent": "center",
+     "gap": 12,
+     "paddingVertical": 32
+    },
+    "role": "progressbar",
+    "if": "{{!today && !status.today.failed}}",
+    "children": [
+     {
+      "type": "spinner",
+      "size": "large",
+      "color": "$brand.p"
+     },
+     {
+      "type": "text",
+      "style": [
+       "$type.body",
+       {
+        "color": "$neutral.textSecondary"
+       }
+      ],
+      "text": "Loading today's practice..."
+     }
+    ]
+   },
+   {
+    "type": "view",
+    "style": {
+     "alignItems": "center",
+     "paddingVertical": 32,
+     "paddingHorizontal": 24,
+     "gap": 8
+    },
+    "if": "{{!today && status.today.failed}}",
+    "children": [
+     {
+      "type": "view",
+      "style": {
+       "width": 72,
+       "height": 72,
+       "borderRadius": 36,
+       "backgroundColor": "$brand.pTint",
+       "alignItems": "center",
+       "justifyContent": "center",
+       "marginBottom": 8
+      },
+      "children": [
+       {
+        "type": "icon",
+        "name": "inbox",
+        "size": 32,
+        "color": "$brand.pInk"
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "style": [
+       "$type.h2",
+       {
+        "color": "$neutral.text",
+        "textAlign": "center"
+       }
+      ],
+      "text": "Couldn't load today's practice"
+     },
+     {
+      "type": "text",
+      "style": [
+       "$type.body",
+       {
+        "color": "$neutral.textSecondary",
+        "textAlign": "center"
+       }
+      ],
+      "text": "Check your connection and try again."
+     },
+     {
+      "type": "view",
+      "style": {
+       "marginTop": 12
+      },
+      "children": [
+       {
+        "type": "touch",
+        "style": [
+         {
+          "minHeight": 44,
+          "borderRadius": 999,
+          "paddingHorizontal": 12,
+          "backgroundColor": "$brand.p",
+          "borderColor": "$brand.p",
+          "borderWidth": 1,
+          "alignItems": "center",
+          "justifyContent": "center",
+          "flexDirection": "row",
+          "gap": 8,
+          "opacity": 1
+         },
+         {}
+        ],
+        "onPress": {
+         "type": "reload",
+         "source": "today"
+        },
+        "activeOpacity": 0.8,
+        "role": "button",
+        "label": "Try again",
+        "shadow": "card",
+        "children": [
+         {
+          "type": "text",
+          "style": [
+           "$type.button",
+           {
+            "fontSize": 14
+           },
+           {
+            "color": "#FFFFFF"
+           }
+          ],
+          "text": "Try again",
+          "numberOfLines": 1,
+          "adjustsFontSizeToFit": true,
+          "minimumFontScale": 0.75
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "view",
+    "style": {
+     "alignItems": "center",
+     "paddingVertical": 32,
+     "paddingHorizontal": 24,
+     "gap": 8
+    },
+    "if": "{{today && !today.sets.length}}",
+    "children": [
+     {
+      "type": "view",
+      "style": {
+       "width": 72,
+       "height": 72,
+       "borderRadius": 36,
+       "backgroundColor": "$brand.pTint",
+       "alignItems": "center",
+       "justifyContent": "center",
+       "marginBottom": 8
+      },
+      "children": [
+       {
+        "type": "icon",
+        "name": "inbox",
+        "size": 32,
+        "color": "$brand.pInk"
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "style": [
+       "$type.h2",
+       {
+        "color": "$neutral.text",
+        "textAlign": "center"
+       }
+      ],
+      "text": "No practice today"
+     },
+     {
+      "type": "text",
+      "style": [
+       "$type.body",
+       {
+        "color": "$neutral.textSecondary",
+        "textAlign": "center"
+       }
+      ],
+      "text": "Come back tomorrow for a fresh set."
+     }
+    ]
+   },
+   {
+    "type": "scroll",
+    "contentStyle": {
+     "paddingHorizontal": 16,
+     "paddingBottom": 32
+    },
+    "if": "{{today.sets.length > 0}}",
+    "children": [
+     {
+      "type": "text",
+      "style": [
+       "$type.h2",
+       {
+        "color": "$neutral.text"
+       }
+      ],
+      "text": "{{allDone ? 'All done for today' : 'Today\\'s practice'}}"
+     },
+     {
+      "type": "text",
+      "style": [
+       "$type.body",
+       {
+        "color": "$neutral.textSecondary",
+        "marginTop": 4,
+        "marginBottom": 6
+       }
+      ],
+      "text": "{{allDone ? 'Come back after midnight for new sets.' : 'One attempt per set. New sets at midnight.'}}"
+     },
+     {
+      "type": "touch",
+      "style": [
+       {
+        "backgroundColor": "$neutral.surface",
+        "borderColor": "$neutral.border",
+        "borderWidth": 1,
+        "borderStyle": "solid",
+        "borderRadius": 22,
+        "padding": 16
+       },
+       {
+        "marginTop": 10
+       }
+      ],
+      "shadow": "card",
+      "onPress": {
+       "type": "when",
+       "test": "{{s.status == 'submitted' && s.attempt_id}}",
+       "then": {
+        "type": "navigate",
+        "screen": "PracticeResult",
+        "params": {
+         "kind": "dpp",
+         "attemptId": "{{s.attempt_id}}"
+        }
+       },
+       "else": {
+        "type": "when",
+        "test": "{{s.status == 'not_started'}}",
+        "then": {
+         "type": "navigate",
+         "screen": "DppReady",
+         "params": {
+          "subjectKey": "{{s.subject_key}}"
+         }
+        },
+        "else": {
+         "type": "api",
+         "method": "post",
+         "path": "/api/dpp/sets/{{s.subject_key}}/start",
+         "busy": "opening{{s.subject_key}}",
+         "then": {
+          "type": "navigate",
+          "screen": "PracticeQuiz",
+          "params": {
+           "kind": "dpp",
+           "attemptId": "{{result.attempt_id}}"
+          }
+         },
+         "catch": [
+          {
+           "type": "alert",
+           "title": "Error",
+           "message": "{{error.status == 409 ? 'Today\\'s set is already submitted.' : 'Couldn\\'t start the set. Please try again.'}}"
+          },
+          {
+           "type": "reload",
+           "source": "today"
+          }
+         ]
+        }
+       }
+      },
+      "activeOpacity": 0.8,
+      "role": "button",
+      "for": "{{today.sets}}",
+      "as": "s",
+      "label": "{{s.subject_name}}. {{label}}",
+      "vars": {
+       "label": "{{s.status == 'submitted' ? 'Done ' + (s.correct_count | score) + ' / ' + s.question_count : s.status == 'in_progress' ? 'Resume · ' + (s.answered_count ?? 0) + ' of ' + s.question_count : 'Not started'}}"
+      },
+      "children": [
+       {
+        "type": "view",
+        "style": {
+         "flexDirection": "row",
+         "alignItems": "center",
+         "gap": 12
+        },
+        "children": [
+         {
+          "type": "view",
+          "style": {
+           "flex": 1
+          },
+          "children": [
+           {
+            "type": "text",
+            "style": {
+             "fontSize": 16,
+             "lineHeight": 22,
+             "fontWeight": "800",
+             "color": "$neutral.text"
+            },
+            "text": "{{s.subject_name ?? s.subject_key}}",
+            "numberOfLines": 2
+           },
+           {
+            "type": "view",
+            "style": {
+             "flexDirection": "row",
+             "alignItems": "center",
+             "gap": 8,
+             "marginTop": 4,
+             "flexWrap": "wrap"
+            },
+            "children": [
+             {
+              "type": "text",
+              "style": [
+               "$type.caption",
+               {
+                "color": "$neutral.textSecondary"
+               }
+              ],
+              "text": "{{s.question_count}} questions · {{s.time_limit_minutes}} min"
+             },
+             {
+              "type": "view",
+              "style": {
+               "borderRadius": 999,
+               "paddingHorizontal": 9,
+               "paddingVertical": 3,
+               "backgroundColor": "{{s.status == 'submitted' ? '$status.success.bg' : s.status == 'in_progress' ? (env.isDark ? '$streak.tintDark' : '$streak.tint') : '$neutral.tintGray'}}"
+              },
+              "children": [
+               {
+                "type": "text",
+                "style": {
+                 "fontSize": 11,
+                 "fontWeight": "800",
+                 "color": "{{s.status == 'submitted' ? '$status.success.ink' : s.status == 'in_progress' ? (env.isDark ? '$streak.inkDark' : '$streak.ink') : '$neutral.textSecondary'}}"
+                },
+                "text": "{{state['opening' + s.subject_key] ? 'Opening...' : label}}"
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "icon",
+          "name": "chevron-right",
+          "size": 18,
+          "color": "$neutral.textSecondary"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}
