@@ -23,7 +23,7 @@ from app.utils.rate_limiter import limiter
 router = APIRouter(tags=["screens"])
 
 _DIR = Path(__file__).resolve().parent.parent / "screens"
-_NAME = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
+_NAME = re.compile(r"^[a-z][A-Za-z0-9_]{0,40}$")
 # what the engine in the apps can paint; an app ignores a type it does not know
 ELEMENTS = {"view", "text", "touch", "scroll", "icon", "gradient", "spinner", "ad", "sheet", "ring", "statusbar"}
 
