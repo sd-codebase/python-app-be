@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
+from app.routes.screens import router as screens_router
 from app.config import settings
 from app.database import connect_to_database, close_database
 from app.utils.app_context import AppContextMiddleware
@@ -115,6 +116,7 @@ app.include_router(offer_banner_router, prefix="/api")
 app.include_router(admin_offer_banner_router, prefix="/api")
 app.include_router(ui_config_router, prefix="/api")
 app.include_router(admin_ui_config_router, prefix="/api")
+app.include_router(screens_router, prefix="/api")
 app.include_router(support_router, prefix="/api")
 app.include_router(admin_support_router, prefix="/api")
 
