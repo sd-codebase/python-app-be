@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     mongodb_url: str = "mongodb://localhost:27017"
     database_name: str = "education_db"
 
+    # Shared messages end with <share_link_base>/<app>, the website page that opens the right store
+    share_link_base: str = "https://entrancemocktest.in/get"
+
     # Migration
     app_for: str = "jee-mains"
 

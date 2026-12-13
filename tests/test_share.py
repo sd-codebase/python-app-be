@@ -1,4 +1,5 @@
-from app.routes.share import message_key, pick_link, pick_message
+from app.routes import share
+from app.routes.share import message_key, pick_message, share_link, stored
 
 
 def test_full_mock_uses_the_course_id():
@@ -30,9 +31,16 @@ def test_nothing_to_pick():
     assert pick_message({"messages": [{"text": "off", "active": False}]}) is None
 
 
-def test_link_per_platform_with_web_as_fallback():
-    config = {"android_url": "a", "ios_url": "", "web_url": "w"}
-    assert pick_link(config, "android") == "a"
-    assert pick_link(config, "ios") == "w"
-    assert pick_link(config, "web") == "w"
-    assert pick_link(None, "android") is None
+def test_stored_links_are_none_when_unset_or_blank():
+    config = {"android_url": " https://x/android ", "ios_url": "  "}
+    assert stored(config, "android_url") == "https://x/android"
+    assert stored(config, "ios_url") is None
+    assert stored(None, "android_url") is None
+
+
+def test_share_link_is_the_apps_get_page(monkeypatch):
+    for database, app in (("jee-mains", "jeemain"), ("neet", "neet"), ("jee-advanced", "jeeadvanced"),
+                          ("mpsc-gs", "mpscgs"), ("mht-cet-pcm", "mhtcetpcm"), ("mht-cet-pcb", "mhtcetpcb"),
+                          ("police-bharti", "policebharti")):
+        monkeypatch.setattr(share.settings, "database_name", database)
+        assert share_link() == f"https://entrancemocktest.in/get/{app}"
