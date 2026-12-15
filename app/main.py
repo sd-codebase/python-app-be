@@ -9,6 +9,7 @@ from slowapi.errors import RateLimitExceeded
 from app.database import connect_to_mongo, close_mongo_connection
 from app.utils.rate_limiter import limiter
 from app.routes import (
+from app.routes.study_materials import router as study_materials_router
     courses_router,
     subjects_router,
     chapters_router,
@@ -86,6 +87,7 @@ app.include_router(courses_router, prefix="/api")
 app.include_router(subjects_router, prefix="/api")
 app.include_router(chapters_router, prefix="/api")
 app.include_router(topics_router, prefix="/api")
+app.include_router(study_materials_router, prefix="/api")
 app.include_router(public_router, prefix="/api")
 app.include_router(public_solutions_router, prefix="/api")
 app.include_router(migration_router, prefix="/api")
