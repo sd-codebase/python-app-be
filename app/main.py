@@ -9,7 +9,6 @@ from slowapi.errors import RateLimitExceeded
 from app.database import connect_to_mongo, close_mongo_connection
 from app.utils.rate_limiter import limiter
 from app.routes import (
-from app.routes.study_materials import router as study_materials_router
     courses_router,
     subjects_router,
     chapters_router,
@@ -40,6 +39,7 @@ from app.routes.study_materials import router as study_materials_router
     support_router,
     admin_support_router,
 )
+from app.routes.study_materials import router as study_materials_router
 
 
 @asynccontextmanager
