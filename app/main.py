@@ -40,7 +40,6 @@ from app.routes import (
     admin_support_router,
 )
 from app.routes.study_materials import router as study_materials_router
-from app.routes.social import router as social_router
 
 
 @asynccontextmanager
@@ -91,7 +90,6 @@ app.include_router(topics_router, prefix="/api")
 app.include_router(study_materials_router, prefix="/api")
 app.include_router(public_router, prefix="/api")
 app.include_router(public_solutions_router, prefix="/api")
-app.include_router(social_router, prefix="/api")
 app.include_router(migration_router, prefix="/api")
 app.include_router(set_tests_router, prefix="/api")
 app.include_router(admin_users_router, prefix="/api")
