@@ -11,6 +11,7 @@ class AdminSettings(BaseSettings):
 
     admin_mongodb_url: str
     admin_jwt_secret: str
+    admin_mongodb_edit_url: str = ""
     admin_database_name: str = "admin_panel"
     admin_allowed_origins: str = "http://localhost:3051"
 

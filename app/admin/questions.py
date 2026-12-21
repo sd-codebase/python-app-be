@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.admin.auth import audit, require_admin_session
 from app.admin.config import SNAPSHOT_DIR
-from app.admin.db import APPS, app_db, heavy
+from app.admin.db import APPS, app_db, edit_db, heavy
 from app.admin.safe import clean
 
 router = APIRouter(prefix="/apps/{app}/questions", tags=["admin-questions"])
@@ -189,3 +189,16 @@ async def question_detail(app: str, question_id: str):
         raise HTTPException(status_code=404, detail="Question not found")
     reports = await db.question_reports.find({"question_id": question_id}, {"_id": 0}).to_list(50)
     return {"data": clean({"question": question, "reports": reports}, show_phones=True)}
+
+
+@router.post("/{question_id}/active")
+async def set_active(app: str, question_id: str, request: Request, active: bool = Query(...), session: dict = Depends(require_admin_session)):
+    """Take a question out of new tests, or put it back."""
+    db = edit_db(app)
+    before = await db.questions.find_one({"id": question_id}, {"_id": 0, "is_active": 1})
+    if before is None:
+        raise HTTPException(status_code=404, detail="Question not found")
+    await db.questions.update_one({"id": question_id}, {"$set": {"is_active": active, "updated_at": datetime.utcnow()}})
+    await audit("change", session["admin_id"], request, app=APPS[app][0], question_id=question_id,
+                before=before.get("is_active"), after=active)
+    return {"data": {"is_active": active}}
