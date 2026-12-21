@@ -12,9 +12,6 @@ class Settings(BaseSettings):
     # Shared messages end with <share_link_base>/<app>, the website page that opens the right store
     share_link_base: str = "https://entrancemocktest.in/get"
 
-    # Private social-post endpoints (website only). Empty = the endpoints do not exist.
-    social_post_key: str = ""
-
     # Migration
     app_for: str = "jee-mains"
 
