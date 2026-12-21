@@ -1,5 +1,6 @@
 """One MongoDB connection for all apps. The database user can only read the app databases."""
 import asyncio
+from contextvars import ContextVar
 
 from fastapi import HTTPException
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -41,3 +42,28 @@ def app_db(app: str):
     if app not in APPS:
         raise HTTPException(status_code=404, detail="Unknown app")
     return client()[APPS[app][1]]
+
+
+# The editing connection is a second database user that may write only what the admin actions change
+_edit_client = None
+_bound: ContextVar = ContextVar("admin_edit_db")
+
+
+def edit_db(app: str):
+    global _edit_client
+    if app not in APPS:
+        raise HTTPException(status_code=404, detail="Unknown app")
+    if not settings.admin_mongodb_edit_url:
+        raise HTTPException(status_code=503, detail="Editing is not set up")
+    if _edit_client is None:
+        _edit_client = AsyncIOMotorClient(settings.admin_mongodb_edit_url, maxPoolSize=5, serverSelectionTimeoutMS=8000)
+    return _edit_client[APPS[app][1]]
+
+
+def use_for_editing(app: str) -> None:
+    _bound.set(edit_db(app))
+
+
+def get_database():
+    """What the copied admin routes call: the app picked for this request."""
+    return _bound.get()

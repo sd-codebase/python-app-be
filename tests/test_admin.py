@@ -48,3 +48,13 @@ def test_student_app_does_not_load_admin_dashboard_routes():
     from app.main import app as students
 
     assert not any("admin-auth" in r.path or r.path.startswith("/api/apps") for r in students.routes)
+
+
+def test_saving_a_format_never_turns_a_random_section_into_an_empty_one():
+    from app.admin.manage.set_tests import keep_random_sections
+
+    zero, split = {"L1": 0, "L2": 0, "L3": 0}, {"L1": 3, "L2": 0, "L3": 0}
+    doc = keep_random_sections({"sections": [{"difficulty": dict(zero)}, {"difficulty": dict(split)}],
+                                "subject_sections": [{"sections": [{"difficulty": dict(zero)}]}]})
+    assert [s["difficulty"] for s in doc["sections"]] == [{}, split]
+    assert doc["subject_sections"][0]["sections"][0]["difficulty"] == {}

@@ -7,17 +7,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 
-from app.admin import auth, content, explorer, overview, people, questions
+from app.admin import auth, content, explorer, manage, overview, people, questions
 from app.admin.config import settings
 
 app = FastAPI(title="Admin API", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.admin_allowed_origins.split(","),
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
-for router in (auth.router, overview.router, questions.router, explorer.router, people.router, content.router):
+for router in (auth.router, overview.router, questions.router, explorer.router, people.router, content.router, manage.router):
     app.include_router(router, prefix="/api")
 
 
