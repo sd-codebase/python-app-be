@@ -8,6 +8,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from app.admin.config import settings
 
 # key: (name shown, database, app id used by the question renderer)
+# The school apps are left out until their data is fixed (owner, 2026-12-22)
 APPS = {
     "jeemain": ("JEE Main", "jee-mains", "jeemains"),
     "neet": ("NEET", "neet", "neet"),
@@ -16,9 +17,6 @@ APPS = {
     "mhtcetmedical": ("MHT-CET Medical", "mht-cet-pcb", "mhtcetpcb"),
     "mhtcetengineering": ("MHT-CET Engineering", "mht-cet-pcm", "mhtcetpcm"),
     "policebharti": ("Police Bharti", "police-bharti", "policebharti"),
-    "std4": ("Std 4", "scholarship-4", "scholarship4"),
-    "std7": ("Std 7", "scholarship-7", "scholarship7"),
-    "school18": ("Std 1-8", "school-1-8", "school18"),
 }
 
 # Heavy scans run one at a time: several at once froze the server on 2026-12-21
