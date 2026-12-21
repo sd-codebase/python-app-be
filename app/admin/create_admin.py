@@ -1,4 +1,4 @@
-"""Create an admin or change their password: python -m app.admin.manage <whatsapp number>"""
+"""Create an admin or change their password: python -m app.admin.create_admin <whatsapp number>"""
 import asyncio
 import getpass
 import sys
@@ -24,7 +24,7 @@ async def main(phone: str, password: str) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or len(sys.argv[1]) != 10 or not sys.argv[1].isdigit():
-        sys.exit("Usage: python -m app.admin.manage <10-digit WhatsApp number>")
+        sys.exit("Usage: python -m app.admin.create_admin <10-digit WhatsApp number>")
     password = getpass.getpass("New password (12 or more characters): ")
     if len(password) < 12 or password != getpass.getpass("Again: "):
         sys.exit("Too short, or the two did not match.")
