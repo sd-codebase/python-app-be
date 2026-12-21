@@ -4,6 +4,7 @@ Every call needs the X-Social-Key header. With SOCIAL_POST_KEY unset the endpoin
 Unlike the public renderer endpoint these return the answer key, so the key must stay on the website server.
 """
 import hmac
+import random
 from typing import Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query
@@ -79,28 +80,45 @@ async def social_question(kind: str, question_id: str, x_social_key: Optional[st
     return {"data": data, "message": "Question retrieved successfully"}
 
 
-@router.get("/pick")
-async def social_pick(
-    count: int = Query(1, ge=1, le=60),
-    exclude: str = Query("", max_length=8000),
-    x_social_key: Optional[str] = Header(default=None),
-):
-    """Random postable question ids for a batch, spread over the subjects."""
+def spread(groups: dict, count: int) -> list:
+    """Take ids in turn from every subject, and inside a subject from every chapter."""
+    subjects: dict = {}
+    for (subject, _), ids in groups.items():
+        random.shuffle(ids)
+        subjects.setdefault(subject, []).append(ids)
+    for chapters in subjects.values():
+        random.shuffle(chapters)
+    picked: list = []
+    while subjects and len(picked) < count:
+        for subject in list(subjects):
+            chapters = subjects[subject]
+            ids = chapters.pop(0)
+            picked.append(ids.pop())
+            if ids:
+                chapters.append(ids)
+            if not chapters:
+                del subjects[subject]
+    return picked[:count]
+
+
+@router.get("/queue")
+async def social_queue(count: int = Query(500, ge=1, le=3000), x_social_key: Optional[str] = Header(default=None)):
+    """Random postable question ids, in posting order: subjects and chapters take turns."""
     _check_key(x_social_key)
     db = get_database()
-    used = {x for x in exclude.split(",") if x}
-    subjects = [s["id"] async for s in db.subjects.find({"is_active": {"$ne": False}}, {"id": 1})]
-    picked: list[str] = []
-    for attempt in range(6):
-        if len(picked) >= count:
-            break
-        for subject_id in subjects or [None]:
-            match: dict = {"is_active": {"$ne": False}, "solutions.0": {"$exists": True}}
-            if subject_id:
-                match["subject_id"] = subject_id
-            async for q in db.questions.aggregate([{"$match": match}, {"$sample": {"size": 20}}]):
-                if len(picked) < count and q["id"] not in used and is_postable(q):
-                    picked.append(q["id"])
-                    used.add(q["id"])
-                    break
-    return {"data": {"ids": picked}, "message": "Success"}
+    chapters = {c["id"]: c.get("subject_id") async for c in db.chapters.find({}, {"id": 1, "subject_id": 1})}
+    topics = {t["id"]: t.get("chapter_id") async for t in db.topics.find({}, {"id": 1, "chapter_id": 1})}
+    pipeline = [
+        {"$match": {"is_active": {"$ne": False}, "solutions.0": {"$exists": True, "$nin": [None, ""]}}},
+        # only what is_postable reads: the solution texts are large and there are many questions
+        {"$project": {"_id": 0, "id": 1, "question": 1, "options": 1, "answer": 1, "has_integer_answer": 1,
+                      "paragraph_id": 1, "extra.solution_meta": 1, "subject_id": 1, "chapter_id": 1, "topic_id": 1}},
+    ]
+    groups: dict = {}
+    async for q in db.questions.aggregate(pipeline):
+        q["solutions"] = [True]  # already checked by the match
+        if not is_postable(q):
+            continue
+        chapter = q.get("chapter_id") or topics.get(q.get("topic_id"))
+        groups.setdefault((q.get("subject_id") or chapters.get(chapter), chapter), []).append(q["id"])
+    return {"data": {"ids": spread(groups, count)}, "message": "Success"}
