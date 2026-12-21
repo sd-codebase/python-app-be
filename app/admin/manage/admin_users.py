@@ -80,7 +80,7 @@ async def get_users(
     total = await db.users.count_documents(query)
 
     return {
-        "data": [build_user_response(u, include_otp=True) for u in users],
+        "data": [build_user_response(u, include_otp=False) for u in users],
         "message": f"Retrieved {len(users)} users (total: {total})"
     }
 
