@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 from datetime import datetime
 
 import pytest
@@ -33,7 +34,7 @@ def test_every_data_route_needs_an_admin_sign_in():
     for route in app.routes:
         if route.path in public:
             continue
-        path = route.path.replace("{app}", "neet").replace("{name}", "users").replace("{question_id}", "q")
+        path = re.sub(r"\{[^}]+\}", "users", route.path.replace("{app}", "neet"))
         for method in route.methods:
             assert client.request(method, path).status_code in (401, 403), (method, path)
 
