@@ -20,7 +20,7 @@ async def collections(app: str):
 
 @router.get("/{name}")
 async def documents(app: str, name: str, request: Request, field: Optional[str] = None, value: Optional[str] = None,
-                    page: int = Query(1, ge=1, le=5000), size: int = Query(20, ge=1, le=50), show_phones: bool = False,
+                    page: int = Query(1, ge=1, le=5000), size: int = Query(20, ge=1, le=50), show_phones: bool = False, slim: bool = False,
                     session: dict = Depends(require_admin_session)):
     db = app_db(app)
     if name not in await db.list_collection_names():
@@ -40,7 +40,8 @@ async def documents(app: str, name: str, request: Request, field: Optional[str] 
         query = {field: {"$in": options}}
     async with heavy:
         total = await db[name].count_documents(query, maxTimeMS=30000) if query else await db[name].estimated_document_count()
-        docs = await db[name].find(query).sort("_id", -1).skip((page - 1) * size).limit(size).max_time_ms(30000).to_list(size)
+        heavy_fields = {"questions": 0, "answers": 0, "results": 0, "question_ids": 0} if slim else None
+        docs = await db[name].find(query, heavy_fields).sort("_id", -1).skip((page - 1) * size).limit(size).max_time_ms(30000).to_list(size)
     if show_phones:
         await audit("phones_shown", session["admin_id"], request, app=app, collection=name, page=page)
     return {"data": {"total": total, "items": clean(docs, show_phones)}}
