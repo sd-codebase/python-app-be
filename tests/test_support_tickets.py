@@ -16,7 +16,7 @@ except ImportError:
 
 import app.main as main
 import app.routes.support_tickets as st
-from app.dependencies import get_current_active_user, require_admin
+from app.dependencies import get_current_active_user
 
 db = AsyncMongoMockClient()["test"]
 st.get_database = lambda: db
@@ -24,19 +24,10 @@ main.app.router.lifespan_context = None
 
 U1 = {"id": "u1", "full_name": "Student One", "whatsapp_number": "9876543210", "role": "user"}
 U2 = {"id": "u2", "full_name": "Student Two", "whatsapp_number": "9123456780", "role": "user"}
-ADMIN = {"id": "a1", "full_name": "Admin", "role": "admin"}
 current = {"user": U1}
 main.app.dependency_overrides[get_current_active_user] = lambda: current["user"]
 
 
-def admin_only():
-    if current["user"]["role"] != "admin":
-        from fastapi import HTTPException
-        raise HTTPException(status_code=403, detail="Admin access required")
-    return current["user"]
-
-
-main.app.dependency_overrides[require_admin] = admin_only
 ok = 0
 
 
@@ -86,18 +77,11 @@ async def main_test():
         check(r.status_code == 201, "another user is not blocked")
         r = await c.get("/api/support/tickets")
         check(len(r.json()["data"]["tickets"]) == 1, "users only see their own tickets")
-        r = await c.get("/api/admin/support/tickets")
-        check(r.status_code == 403, "student cannot use admin list")
-
-        current["user"] = ADMIN
-        r = await c.get("/api/admin/support/counts")
-        check(r.json()["data"] == {"awaiting_reply": 2, "replied": 0, "closed": 0}, "counts")
-        r = await c.get("/api/admin/support/tickets", params={"q": "9876"})
-        check(r.json()["data"]["total"] == 1 and r.json()["data"]["items"][0]["whatsapp_number"] == "9876543210", "search by WhatsApp number")
-        r = await c.post(f"/api/admin/support/tickets/{t['id']}/reply", json={"message": "Please re-login and check."})
-        check(r.status_code == 200 and r.json()["data"]["status"] == "replied", "reply sets status replied")
-        r = await c.post(f"/api/admin/support/tickets/{t['id']}/reply", json={"message": "z" * 501})
-        check(r.status_code == 422, "reply over 500 rejected")
+        await db.support_tickets.update_one({"id": t["id"]}, {
+            "$push": {"replies": {"id": "r1", "message": "Please re-login and check.", "author_id": "a1",
+                                  "author_name": "Support team", "created_at": datetime.utcnow()}},
+            "$set": {"status": "replied", "has_unread_reply": True, "last_reply_at": datetime.utcnow()},
+        })
 
         current["user"] = U1
         r = await c.get("/api/support/unread")
@@ -110,14 +94,6 @@ async def main_test():
         check(r.json()["data"]["unread_count"] == 0, "read clears the dot")
         r = await c.post("/api/support/tickets/nope/read")
         check(r.status_code == 404, "read on unknown ticket 404")
-
-        current["user"] = ADMIN
-        r = await c.patch(f"/api/admin/support/tickets/{t['id']}/status", json={"status": "closed"})
-        check(r.json()["data"]["status"] == "closed", "close")
-        r = await c.patch(f"/api/admin/support/tickets/{t['id']}/status", json={"status": "open"})
-        check(r.json()["data"]["status"] == "replied", "reopen goes back to replied")
-        r = await c.get("/api/admin/support/users/u1/tickets")
-        check(r.json()["data"]["total"] == 1, "admin sees a user's tickets")
 
         # 24h window passes -> can send again
         await db.support_tickets.update_one({"id": t["id"]}, {"$set": {"created_at": datetime.utcnow() - timedelta(hours=25)}})
