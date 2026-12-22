@@ -378,6 +378,12 @@ async def generate_test_background(test_id: str, set_test: dict, reference_id: s
         )
 
     except Exception as e:
+        # The test could not be built: give back any credits taken for it
+        try:
+            from app.routes.credits import refund_generation
+            await refund_generation(db, user_id, test_id)
+        except Exception:
+            pass
         # Update status to failed with error message
         await db.generated_tests.update_one(
             {"id": test_id},
@@ -417,6 +423,10 @@ async def generate_test(
 
     test_id = str(uuid4())
     now = datetime.utcnow()
+
+    # Credits (only when the `credits` setting is on for this user; otherwise nothing happens). Raises 402 if too few.
+    from app.routes.credits import charge_generation
+    await charge_generation(db, current_user, request, set_test["test_type"], test_id)
 
     # Auto-generate name based on test type
     test_type_labels = {
