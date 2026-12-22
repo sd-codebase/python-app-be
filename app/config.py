@@ -20,6 +20,18 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 144000  # 100 days
 
+    # Payments (all empty until the owner provides them; a store/provider with no credentials refuses purchases)
+    google_play_package: str = ""  # Android applicationId of this app
+    google_play_service_account_json: str = ""  # path to the service-account key file
+    apple_bundle_id: str = ""
+    apple_issuer_id: str = ""
+    apple_key_id: str = ""
+    apple_private_key_path: str = ""  # the .p8 file
+    apple_environment: str = "production"  # or "sandbox"
+    razorpay_key_id: str = ""
+    razorpay_key_secret: str = ""
+    razorpay_webhook_secret: str = ""
+
     # OTP Settings
     otp_expire_minutes: int = 10
 
