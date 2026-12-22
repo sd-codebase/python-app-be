@@ -8,12 +8,16 @@ set -u
 HOST=root@189.72.146.80
 APPS="jeeadvanced-backend:jeeadvanced-backend:8052 mpscgs-backend:mpscgs-backend:8053 mhtcetpcm-backend:mhtcetpcm-backend:8054 mhtcetpcb-backend:mhtcetpcb-backend:8055 policebharti-backend:policebharti-backend:8056 neet-backend:neet-backend:8051 jeemains-backend:python-app-be:8050 scholarship4-backend:scholarship4-backend:8057 scholarship7-backend:scholarship7-backend:8058 school18-backend:school18-backend:8059"
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd)
+# a Python that has the app's packages (FastAPI): PYTHON=... wins, else the venv of this checkout or of the main be checkout
+PY=${PYTHON:-}
+for c in "$repo/venv/bin/python" "$repo/../../be/venv/bin/python" "$repo/../be/venv/bin/python"; do [ -z "$PY" ] && [ -x "$c" ] && PY=$c; done
+PY=${PY:-python3}
 mode=${1:-plan}; shift || true
 want="$*"
 
 gate() {
   echo "== route gate (against the committed baseline)"
-  python3 "$repo/scripts/deploy/route_auth_report.py" check 2>&1 | grep -v Warning
+  "$PY" -W ignore "$repo/scripts/deploy/route_auth_report.py" check 2>&1
 }
 ship_kit() {
   ssh -o BatchMode=yes $HOST 'rm -rf /tmp/deploy-gate; mkdir -p /tmp/deploy-gate'

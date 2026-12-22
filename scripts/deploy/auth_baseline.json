@@ -56,7 +56,6 @@
  "GET /health": "public",
  "POST /api/activity-logs/batch": "optional",
  "POST /api/activity-logs/link": "login",
- "POST /api/auth/anonymous": "public",
  "POST /api/auth/complete-registration": "public",
  "POST /api/auth/logout": "login",
  "POST /api/auth/send-whatsapp-otp": "public",
