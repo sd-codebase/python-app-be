@@ -19,8 +19,9 @@ async def connect_to_mongo():
     await db.topics.create_index([("order_num", 1), ("chapter_id", 1)], unique=True)
     await db.questions.create_index("id", unique=True)
     await db.study_materials.create_index([("chapter_id", 1), ("order_num", 1)])
-    # School apps repeat question text (same instruction, different table), so they have no unique text index
-    if settings.database_name not in ("scholarship-4", "scholarship-7", "school-1-8"):
+    # School apps repeat question text (same instruction, different table), and MHT-CET has genuinely different questions
+    # that share text and answer (the options differ), so these databases have no unique text index
+    if settings.database_name not in ("scholarship-4", "scholarship-7", "school-1-8", "mht-cet-pcm", "mht-cet-pcb"):
         await db.questions.create_index([("question", 1), ("answer", 1)], unique=True)
 
     # User indexes
