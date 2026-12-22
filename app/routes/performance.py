@@ -108,6 +108,22 @@ async def _insights_published(db, user_id: str) -> bool:
     return bool(((doc or {}).get("published") or {}).get("tips"))
 
 
+class ReportKeyBody(BaseModel):
+    key: str = Field(min_length=20, max_length=200)
+
+
+async def _report_key(db, user_id: str) -> str:
+    """The student's report key. It stays the same until the admin publishes a new report; then a new key replaces it, so the old link stops working."""
+    doc = await db.performance_ai.find_one({"user_id": user_id}, {"_id": 0, "published": 1, "report": 1})
+    marker = ((doc or {}).get("published") or {}).get("published_at")
+    cur = (doc or {}).get("report") or {}
+    if cur.get("key") and cur.get("for") == marker:
+        return cur["key"]
+    key = secrets.token_urlsafe(32)
+    await db.performance_ai.update_one({"user_id": user_id}, {"$set": {"report": {"key": key, "for": marker, "created_at": datetime.utcnow()}}})
+    return key
+
+
 @router.post("/web-link", response_model=APIResponse[Dict[str, Any]])
 @limiter.limit("10/minute")
 async def create_web_link(request: Request, current_user: dict = Depends(get_current_active_user)):
@@ -124,7 +140,20 @@ async def create_web_link(request: Request, current_user: dict = Depends(get_cur
     await db.performance_links.create_index("expires_at", expireAfterSeconds=0)
     await db.performance_links.create_index("token_hash", unique=True)
     await db.performance_links.insert_one({"token_hash": _hash(token), "user_id": current_user["id"], "created_at": now, "expires_at": now + timedelta(minutes=LINK_MINUTES), "used_at": None})
-    return APIResponse(message="OK", data={"token": token, "expires_in_seconds": LINK_MINUTES * 60})
+    return APIResponse(message="OK", data={"key": await _report_key(db, current_user["id"]), "token": token, "expires_in_seconds": LINK_MINUTES * 60})
+
+
+@router.post("/report/verify", response_model=APIResponse[Dict[str, Any]])
+@limiter.limit("30/minute")
+async def verify_report_key(request: Request, body: ReportKeyBody, current_user: dict = Depends(get_current_active_user)):
+    """The report link opens only for the student it was made for, and only while it is the latest published report."""
+    db = get_database()
+    doc = await db.performance_ai.find_one({"user_id": current_user["id"]}, {"_id": 0, "published": 1, "report": 1})
+    pub = (doc or {}).get("published") or {}
+    cur = (doc or {}).get("report") or {}
+    if not (pub.get("tips") and cur.get("key") and cur.get("for") == pub.get("published_at") and secrets.compare_digest(cur["key"], body.key)):
+        raise HTTPException(status_code=403, detail="This report is not available for your account, or a newer report has replaced it.")
+    return APIResponse(message="OK", data={"ok": True})
 
 
 @router.post("/web-link/exchange", response_model=APIResponse[Dict[str, Any]])

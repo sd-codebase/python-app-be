@@ -24,6 +24,11 @@ class Coll:
                 return d
         return None
 
+    async def update_one(self, q, upd):
+        for d in self.docs:
+            if all(d.get(k) == v for k, v in q.items()):
+                d.update(upd["$set"])
+
     async def find_one_and_update(self, q, upd):
         for d in self.docs:
             ok = all((d.get(k) == v) for k, v in q.items() if not isinstance(v, dict))
@@ -40,7 +45,7 @@ class DB:
         self.users = Coll()
         self.users.docs.append({"id": "u1", "role": "student", "is_active": True, "is_verified": True})
         if published:
-            self.performance_ai.docs.append({"user_id": "u1", "published": {"tips": ["x"]}})
+            self.performance_ai.docs.append({"user_id": "u1", "published": {"tips": ["x"], "published_at": "t1"}})
 
 
 def req():
@@ -95,3 +100,25 @@ def test_expired_link_is_refused(setup):
     db.performance_links.docs[0]["expires_at"] = datetime.utcnow() - timedelta(seconds=1)
     with pytest.raises(HTTPException):
         run(P.exchange_web_link.__wrapped__(req(), P.ExchangeBody(token=token)))
+
+
+def test_report_key_is_persistent_replaced_on_republish_and_bound_to_the_student(setup):
+    db = setup()
+    user = {"id": "u1"}
+    a = asyncio.run(P.create_web_link.__wrapped__(req(), user))
+    b = asyncio.run(P.create_web_link.__wrapped__(req(), user))
+    key = a.data["key"]
+    assert b.data["key"] == key  # same report, same key, every time
+
+    ok = asyncio.run(P.verify_report_key.__wrapped__(req(), P.ReportKeyBody(key=key), user))
+    assert ok.data["ok"]
+    with pytest.raises(HTTPException) as e:  # another student cannot use this key
+        asyncio.run(P.verify_report_key.__wrapped__(req(), P.ReportKeyBody(key=key), {"id": "u2"}))
+    assert e.value.status_code == 403
+
+    db.performance_ai.docs[0]["published"] = {"tips": ["y"], "published_at": "t2"}  # admin publishes a new report
+    with pytest.raises(HTTPException):  # old link stops working
+        asyncio.run(P.verify_report_key.__wrapped__(req(), P.ReportKeyBody(key=key), user))
+    new = asyncio.run(P.create_web_link.__wrapped__(req(), user)).data["key"]
+    assert new != key
+    assert asyncio.run(P.verify_report_key.__wrapped__(req(), P.ReportKeyBody(key=new), user)).data["ok"]
