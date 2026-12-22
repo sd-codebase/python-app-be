@@ -62,7 +62,7 @@ async def summary(app: str):
 
 
 @router.get("/purchases")
-async def purchases(app: str, provider: Optional[str] = Query(None, pattern="^(google|apple|razorpay)$"), page: int = Query(1, ge=1, le=500),
+async def purchases(app: str, provider: Optional[str] = Query(None, pattern="^(google|apple|phonepe|razorpay)$"), page: int = Query(1, ge=1, le=500),
                     size: int = Query(20, ge=1, le=50), show_phones: bool = False):
     db = app_db(app)
     q = {"provider": provider} if provider else {}
@@ -72,7 +72,7 @@ async def purchases(app: str, provider: Optional[str] = Query(None, pattern="^(g
 
 
 @router.get("/events")
-async def events(app: str, stage: Optional[str] = Query(None, max_length=40), provider: Optional[str] = Query(None, pattern="^(google|apple|razorpay)$"),
+async def events(app: str, stage: Optional[str] = Query(None, max_length=40), provider: Optional[str] = Query(None, pattern="^(google|apple|phonepe|razorpay)$"),
                  user_id: Optional[str] = Query(None, max_length=60), page: int = Query(1, ge=1, le=500), size: int = Query(20, ge=1, le=50), show_phones: bool = False):
     db = app_db(app)
     q: Dict[str, Any] = {k: v for k, v in (("stage", stage), ("provider", provider), ("user_id", user_id)) if v}
