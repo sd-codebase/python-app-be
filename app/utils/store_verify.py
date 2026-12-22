@@ -1,4 +1,4 @@
-"""Server-side checks of payments with Google Play, the App Store and Razorpay. Credentials come from settings (env);
+"""Server-side checks of payments with Google Play, the App Store, PhonePe and Razorpay. Credentials come from settings (env);
 with none set a provider raises PurchaseError("not_configured") and nothing is credited. Each function returns only what the
 credit grant needs, so tests replace these with fakes."""
 import base64
@@ -80,19 +80,93 @@ async def verify_apple(product_id: str, transaction_id: str) -> Dict[str, Any]:
     return {"txn_id": str(t["transactionId"])}
 
 
+# ---- PhonePe (web) ---------------------------------------------------------------------------------------------
+_pp_token: Dict[str, Any] = {"value": None, "expires": 0}
+
+
+def _pp_hosts() -> Dict[str, str]:
+    if settings.phonepe_environment == "production":
+        return {"token": "https://api.phonepe.com/apis/identity-manager/v1/oauth/token", "base": "https://api.phonepe.com/apis/pg/checkout/v2"}
+    return {"token": "https://api-preprod.phonepe.com/apis/pg-sandbox/v1/oauth/token", "base": "https://api-preprod.phonepe.com/apis/pg-sandbox/checkout/v2"}
+
+
+async def _phonepe_auth(c: httpx.AsyncClient) -> Dict[str, str]:
+    """O-Bearer token from PhonePe, reused until 5 minutes before it expires."""
+    _need(settings.phonepe_client_id, settings.phonepe_client_secret, name="Online")
+    if not _pp_token["value"] or time.time() > _pp_token["expires"] - 300:
+        r = await c.post(_pp_hosts()["token"], data={"client_id": settings.phonepe_client_id, "client_version": settings.phonepe_client_version,
+                                                      "client_secret": settings.phonepe_client_secret, "grant_type": "client_credentials"})
+        r.raise_for_status()
+        d = r.json()
+        _pp_token.update(value=d["access_token"], expires=float(d.get("expires_at") or time.time() + 600))
+    return {"Authorization": "O-Bearer " + _pp_token["value"], "Content-Type": "application/json"}
+
+
+async def create_phonepe_order(amount_rupees: int, merchant_order_id: str, redirect_url: str) -> Dict[str, Any]:
+    """Starts a checkout. The amount (in paise) is set here from the pack, never by the browser."""
+    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        r = await c.post(_pp_hosts()["base"] + "/pay", headers=await _phonepe_auth(c), json={
+            "merchantOrderId": merchant_order_id, "amount": amount_rupees * 100, "expireAfter": 1800,
+            "paymentFlow": {"type": "PG_CHECKOUT", "merchantUrls": {"redirectUrl": redirect_url}}})
+    if r.status_code >= 400:
+        raise PurchaseError("order_failed", "Could not start the payment. Please try again.")
+    d = r.json()
+    return {"redirect_url": d["redirectUrl"], "order_id": d.get("orderId")}
+
+
+async def phonepe_order_status(merchant_order_id: str) -> Dict[str, Any]:
+    """Asks PhonePe directly (not the browser, not the webhook body) what happened: {state: PENDING|COMPLETED|FAILED, amount (paise)}."""
+    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        r = await c.get(f"{_pp_hosts()['base']}/order/{merchant_order_id}/status", headers=await _phonepe_auth(c))
+    if r.status_code == 404 or (r.status_code == 400 and "INVALID_MERCHANT_ORDER_ID" in r.text):
+        raise PurchaseError("invalid_purchase", "This payment was not found.")
+    r.raise_for_status()
+    d = r.json()
+    return {"state": d.get("state"), "amount": d.get("amount")}
+
+
+def phonepe_webhook_ok(authorization: str) -> bool:
+    """PhonePe sends SHA256("username:password") in the Authorization header (the pair is set in its dashboard)."""
+    if not settings.phonepe_webhook_username or not settings.phonepe_webhook_password or not authorization:
+        return False
+    expected = hashlib.sha256(f"{settings.phonepe_webhook_username}:{settings.phonepe_webhook_password}".encode()).hexdigest()
+    got = authorization.strip().split(" ")[-1].lower()
+    return hmac.compare_digest(expected, got)
+
+
 # ---- Razorpay (web) ---------------------------------------------------------------------------------------------
-async def create_razorpay_order(amount_rupees: int, receipt: str, notes: Dict[str, str]) -> Dict[str, Any]:
+async def create_razorpay_order(amount_rupees: int, receipt: str) -> Dict[str, Any]:
     _need(settings.razorpay_key_id, settings.razorpay_key_secret, name="Online")
     async with httpx.AsyncClient(timeout=TIMEOUT) as c:
         r = await c.post("https://api.razorpay.com/v1/orders", auth=(settings.razorpay_key_id, settings.razorpay_key_secret),
-                         json={"amount": amount_rupees * 100, "currency": "INR", "receipt": receipt, "notes": notes})
-    r.raise_for_status()
+                         json={"amount": amount_rupees * 100, "currency": "INR", "receipt": receipt})
+    if r.status_code >= 400:
+        raise PurchaseError("order_failed", "Could not start the payment. Please try again.")
     d = r.json()
-    return {"order_id": d["id"], "amount": d["amount"], "currency": d["currency"], "key_id": settings.razorpay_key_id}
+    return {"razorpay_order_id": d["id"], "amount": d["amount"], "currency": d["currency"], "key_id": settings.razorpay_key_id}
 
 
-def razorpay_signature_ok(raw_body: bytes, signature: str) -> bool:
+def razorpay_checkout_signature_ok(order_id: str, payment_id: str, signature: str) -> bool:
+    """What the Razorpay checkout window returns: HMAC-SHA256 of 'order_id|payment_id' with our key secret."""
+    if not settings.razorpay_key_secret or not signature:
+        return False
+    expected = hmac.new(settings.razorpay_key_secret.encode(), f"{order_id}|{payment_id}".encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)
+
+
+def razorpay_webhook_ok(raw_body: bytes, signature: str) -> bool:
     if not settings.razorpay_webhook_secret or not signature:
         return False
-    expected = hmac.new(settings.razorpay_webhook_secret.encode(), raw_body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature)
+    return hmac.compare_digest(hmac.new(settings.razorpay_webhook_secret.encode(), raw_body, hashlib.sha256).hexdigest(), signature)
+
+
+async def razorpay_payment(payment_id: str) -> Dict[str, Any]:
+    """Asks Razorpay directly about a payment: {status, order_id, amount (paise), currency}."""
+    _need(settings.razorpay_key_id, settings.razorpay_key_secret, name="Online")
+    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        r = await c.get(f"https://api.razorpay.com/v1/payments/{payment_id}", auth=(settings.razorpay_key_id, settings.razorpay_key_secret))
+    if r.status_code in (400, 404):
+        raise PurchaseError("invalid_purchase", "This payment was not found.")
+    r.raise_for_status()
+    d = r.json()
+    return {"status": d.get("status"), "order_id": d.get("order_id"), "amount": d.get("amount"), "currency": d.get("currency")}

@@ -146,6 +146,132 @@ def test_packs_show_only_the_callers_platform_credits(env):
 
 
 class WebhookReq:
+    def __init__(self, raw, auth):
+        self._raw, self.headers = raw, {"authorization": auth}
+
+    async def body(self):
+        return self._raw
+
+
+def auth_header():
+    return hashlib.sha256(b"hookuser:hookpass").hexdigest()
+
+
+@pytest.fixture
+def web(env, monkeypatch):
+    env.web_orders = Coll(("merchant_order_id",))
+    status = {"state": "COMPLETED", "amount": 29900}
+
+    async def create(amount, oid, redirect):
+        return {"redirect_url": "https://pay.example/" + oid, "order_id": "OMO1"}
+
+    async def st(oid):
+        return dict(status)
+
+    monkeypatch.setattr(R.settings, "web_app_url", "https://entrancemocktest.in/neet/")
+    monkeypatch.setattr(R.sv.settings, "phonepe_webhook_username", "hookuser")
+    monkeypatch.setattr(R.sv.settings, "phonepe_webhook_password", "hookpass")
+    monkeypatch.setattr(R.sv, "create_phonepe_order", create)
+    monkeypatch.setattr(R.sv, "phonepe_order_status", st)
+    return status
+
+
+def start(env, uid="u1", pack="p299"):
+    r = asyncio.run(R.web_order.__wrapped__(req("web"), R.OrderBody(pack_id=pack), {"id": uid}))
+    return r.data["merchant_order_id"]
+
+
+def hook(oid, ev="checkout.order.completed", auth=None):
+    raw = json.dumps({"event": ev, "payload": {"merchantOrderId": oid, "state": "COMPLETED", "amount": 1}}).encode()
+    return asyncio.run(R.phonepe_webhook(WebhookReq(raw, auth if auth is not None else auth_header())))
+
+
+def test_web_order_is_remembered_and_the_amount_comes_from_the_pack(env, web):
+    oid = start(env)
+    o = env.web_orders.docs[0]
+    assert o["merchant_order_id"] == oid and o["user_id"] == "u1" and o["price"] == 299
+    assert "order_created" in stages(env)
+
+
+def test_return_page_credits_once_and_webhook_afterwards_adds_nothing(env, web):
+    oid = start(env)
+    r = asyncio.run(R.web_confirm.__wrapped__(req("web"), R.ConfirmBody(merchant_order_id=oid), {"id": "u1"}))
+    assert r.data["state"] == "COMPLETED" and r.data["credits"] == 1000
+    hook(oid)  # PhonePe's webhook arrives too
+    asyncio.run(R.web_confirm.__wrapped__(req("web"), R.ConfirmBody(merchant_order_id=oid), {"id": "u1"}))  # page refreshed
+    paid = [d for d in env.credit_ledger.docs if d["type"] == "purchase"]
+    assert len(paid) == 1 and paid[0]["delta"] == 1000
+
+
+def test_webhook_alone_credits_when_the_student_never_comes_back(env, web):
+    oid = start(env)
+    hook(oid)
+    assert [d["delta"] for d in env.credit_ledger.docs if d["type"] == "purchase"] == [1000]
+
+
+def test_webhook_needs_credentials_and_unpaid_or_mismatched_orders_credit_nothing(env, web):
+    oid = start(env)
+    with pytest.raises(HTTPException) as e:
+        hook(oid, auth="wrong")
+    assert e.value.status_code == 401 and "webhook_bad_signature" in stages(env)
+    web["state"] = "PENDING"
+    hook(oid)
+    assert env.credit_ledger.docs == []  # not paid yet
+    web.update(state="COMPLETED", amount=100)  # paid less than the pack costs
+    hook(oid)
+    assert env.credit_ledger.docs == [] and "refused" in stages(env)
+    hook("ord_unknownunknown")  # an order we never made
+    assert env.credit_ledger.docs == [] and "webhook_ignored" in stages(env)
+
+
+def test_another_student_cannot_confirm_someone_elses_order(env, web):
+    oid = start(env, "u1")
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(R.web_confirm.__wrapped__(req("web"), R.ConfirmBody(merchant_order_id=oid), {"id": "u2"}))
+    assert e.value.status_code == 404
+    assert env.credit_ledger.docs == []
+
+
+# ---- two web gateways ----
+@pytest.fixture
+def rzp(env, web, monkeypatch):
+    pay = {"status": "captured", "order_id": "order_RZ1", "amount": 29900, "currency": "INR"}
+
+    async def create(amount, receipt):
+        return {"razorpay_order_id": "order_RZ1", "amount": amount * 100, "currency": "INR", "key_id": "rzp_test"}
+
+    async def get(pid):
+        return dict(pay)
+
+    monkeypatch.setattr(R.sv.settings, "razorpay_key_secret", "secret")
+    monkeypatch.setattr(R.sv.settings, "razorpay_webhook_secret", "whsec")
+    monkeypatch.setattr(R.sv, "create_razorpay_order", create)
+    monkeypatch.setattr(R.sv, "razorpay_payment", get)
+    return pay
+
+
+def rz_start(uid="u1"):
+    r = asyncio.run(R.web_order.__wrapped__(req("web"), R.OrderBody(pack_id="p299", gateway="razorpay"), {"id": uid}))
+    return r.data
+
+
+def rz_sig(order, pay_id):
+    return hmac.new(b"secret", f"{order}|{pay_id}".encode(), hashlib.sha256).hexdigest()
+
+
+def test_razorpay_checkout_credits_once_and_webhook_adds_nothing_more(env, rzp):
+    d = rz_start()
+    assert d["gateway"] == "razorpay" and d["razorpay"]["razorpay_order_id"] == "order_RZ1"
+    c = R.RazorpayConfirm(merchant_order_id=d["merchant_order_id"], payment_id="pay_1", signature=rz_sig("order_RZ1", "pay_1"))
+    r = asyncio.run(R.confirm_razorpay.__wrapped__(req("web"), c, {"id": "u1"}))
+    assert r.data["state"] == "COMPLETED" and r.data["credits"] == 1000
+    raw = json.dumps({"event": "payment.captured", "payload": {"payment": {"entity": {"id": "pay_1", "order_id": "order_RZ1"}}}}).encode()
+    asyncio.run(R.razorpay_webhook(RzWebhookReq(raw, hmac.new(b"whsec", raw, hashlib.sha256).hexdigest())))
+    assert [x["delta"] for x in env.credit_ledger.docs if x["type"] == "purchase"] == [1000]
+    assert env.purchases.docs[0]["provider"] == "razorpay"
+
+
+class RzWebhookReq:
     def __init__(self, raw, sig):
         self._raw, self.headers = raw, {"x-razorpay-signature": sig}
 
@@ -153,20 +279,34 @@ class WebhookReq:
         return self._raw
 
 
-def webhook(env, monkeypatch, amount=9900, sig_ok=True, uid="u1"):
-    monkeypatch.setattr(R.sv.settings, "razorpay_webhook_secret", "whsec")
-    raw = json.dumps({"event": "payment.captured", "payload": {"payment": {"entity": {"id": "pay_1", "order_id": "order_1", "amount": amount, "currency": "INR", "notes": {"user_id": uid, "pack_id": "p99"}}}}}).encode()
-    sig = hmac.new(b"whsec", raw, hashlib.sha256).hexdigest() if sig_ok else "bad"
-    return asyncio.run(R.razorpay_webhook(WebhookReq(raw, sig)))
-
-
-def test_razorpay_webhook_needs_signature_and_exact_amount_and_is_idempotent(env, monkeypatch):
+def test_razorpay_bad_signature_wrong_amount_and_other_students_credit_nothing(env, rzp):
+    d = rz_start()
+    oid = d["merchant_order_id"]
     with pytest.raises(HTTPException):
-        webhook(env, monkeypatch, sig_ok=False)
-    assert "webhook_bad_signature" in stages(env) and env.credit_ledger.docs == []
-    assert webhook(env, monkeypatch, amount=100).get("ignored")  # wrong amount is not credited
-    webhook(env, monkeypatch)
-    webhook(env, monkeypatch)  # Razorpay retries
-    paid = [d for d in env.credit_ledger.docs if d["type"] == "purchase"]
-    assert len(paid) == 1 and paid[0]["delta"] == 300
-    assert "webhook_ignored" in stages(env) and "granted" in stages(env)
+        asyncio.run(R.confirm_razorpay.__wrapped__(req("web"), R.RazorpayConfirm(merchant_order_id=oid, payment_id="pay_1", signature="x" * 20), {"id": "u1"}))
+    ok = R.RazorpayConfirm(merchant_order_id=oid, payment_id="pay_1", signature=rz_sig("order_RZ1", "pay_1"))
+    with pytest.raises(HTTPException):  # not the student who started it
+        asyncio.run(R.confirm_razorpay.__wrapped__(req("web"), ok, {"id": "u2"}))
+    rzp.update(amount=100)  # paid less than the pack costs
+    with pytest.raises(HTTPException):
+        asyncio.run(R.confirm_razorpay.__wrapped__(req("web"), ok, {"id": "u1"}))
+    assert env.credit_ledger.docs == []
+
+
+def test_admin_switches_decide_which_gateways_are_offered(env, web, monkeypatch):
+    async def setting(db_, key, default=None, *a, **k):
+        return {"phonepe": True, "razorpay": False} if key == "web_gateways" else default
+
+    monkeypatch.setattr(R, "get_setting", setting)
+    r = asyncio.run(R.list_packs(req("web"), {"id": "u1"}))
+    assert r.data["gateways"] == ["phonepe"]
+    with pytest.raises(HTTPException) as e:  # razorpay is off
+        asyncio.run(R.web_order.__wrapped__(req("web"), R.OrderBody(pack_id="p299", gateway="razorpay"), {"id": "u1"}))
+    assert e.value.status_code == 403
+    assert start(env)  # no gateway named: the one that is on
+
+    async def both(db_, key, default=None, *a, **k):
+        return default
+
+    monkeypatch.setattr(R, "get_setting", both)
+    assert asyncio.run(R.list_packs(req("web"), {"id": "u1"})).data["gateways"] == ["phonepe", "razorpay"]

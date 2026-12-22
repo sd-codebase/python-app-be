@@ -31,6 +31,13 @@ class Settings(BaseSettings):
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
     razorpay_webhook_secret: str = ""
+    phonepe_client_id: str = ""
+    phonepe_client_secret: str = ""
+    phonepe_client_version: str = "1"
+    phonepe_environment: str = "sandbox"  # or "production"
+    phonepe_webhook_username: str = ""  # the username/password set for the webhook in the PhonePe dashboard
+    phonepe_webhook_password: str = ""
+    web_app_url: str = ""  # where PhonePe sends the student back, e.g. https://entrancemocktest.in/neet/
 
     # OTP Settings
     otp_expire_minutes: int = 10

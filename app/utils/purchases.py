@@ -1,6 +1,6 @@
 """Credit purchases: packs, the purchase record and the one idempotent way credits are granted for a payment.
 
-collection purchases: {id, user_id, provider (google|apple|razorpay), txn_id, product_id, pack_id, price, credits, status, at}
+collection purchases: {id, user_id, provider (google|apple|phonepe|razorpay), txn_id, product_id, pack_id, price, credits, status, at}
   unique on (provider, txn_id): the same payment can never be credited twice, whatever the app, the webhook or a retry does.
 Packs, prices and bonuses are the admin setting `credit_packs` (json); DEFAULT_PACKS follows the plan (section K).
 Users only ever see the credit number; the platform bonus is never shown.
@@ -14,13 +14,21 @@ from pymongo.errors import DuplicateKeyError
 from app.utils import credits as cr
 
 PLATFORMS = ("ios", "android", "web")
+GATEWAYS = ("phonepe", "razorpay")  # web payment gateways; the admin setting `web_gateways` switches each on or off
+
+
+def merge_gateways(setting) -> dict:
+    """{phonepe: bool, razorpay: bool} from the setting; both on when the setting is missing or invalid."""
+    if isinstance(setting, dict):
+        return {g: bool(setting.get(g, True)) for g in GATEWAYS}
+    return {g: True for g in GATEWAYS}
 DEFAULT_PACKS: List[Dict[str, Any]] = [
     {"id": "p99", "price": 99, "credits": {"ios": 200, "android": 250, "web": 300}},
     {"id": "p299", "price": 299, "credits": {"ios": 600, "android": 800, "web": 1000}},
     {"id": "p499", "price": 499, "credits": {"ios": 1000, "android": 1500, "web": 2000}},
     {"id": "p999", "price": 999, "credits": {"ios": 2200, "android": 3300, "web": 4500}},
 ]
-PROVIDER_PLATFORM = {"google": "android", "apple": "ios", "razorpay": "web"}
+PROVIDER_PLATFORM = {"google": "android", "apple": "ios", "phonepe": "web", "razorpay": "web"}
 
 
 async def log_event(db, stage: str, provider: str, user_id: Optional[str] = None, txn_id: Optional[str] = None, product_id: Optional[str] = None,
