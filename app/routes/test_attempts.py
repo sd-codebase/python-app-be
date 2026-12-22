@@ -205,6 +205,15 @@ async def submit_test(
 
     await db.test_attempts.insert_one(attempt_doc)
 
+    # Mistake notebook (performance dashboard). Never blocks or fails a submit.
+    try:
+        from app.routes.feature_flags import flag_on
+        from app.utils.mistakes import record_attempt
+        if await flag_on(db, "performance_dashboard", current_user, http_request.headers.get("x-app-version"), (http_request.headers.get("x-app-platform") or "").lower() or None):
+            await record_attempt(db, current_user["id"], attempt_doc)
+    except Exception:
+        pass
+
     # Update is_submitted in the original test document
     if test_source == TestSource.USER_GENERATED:
         await db.generated_tests.update_one(
