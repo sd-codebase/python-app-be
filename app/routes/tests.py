@@ -27,8 +27,12 @@ from app.models.test import (
 )
 from app.dependencies import get_current_active_user
 from app.utils.unfinished_limit import ensure_can_start_new
+from app.utils.test_pool import pick_pool_test
+from app.config import settings
 
 router = APIRouter(prefix="/user-tests", tags=["user-generated-tests"])
+
+TEST_TYPE_LABELS = {"topic": "Topic Test", "chapter": "Chapter Quiz", "subject": "Subject Test", "course": "Full Test"}
 
 
 # Helper functions to get questions
@@ -200,6 +204,30 @@ async def generate_test_background(test_id: str, set_test: dict, reference_id: s
 
         if reference_name == "Unknown":
             raise Exception(f"{test_type.capitalize()} with ID {reference_id} not found")
+
+        # Pre-built test first (chapter / subject / full mock); any problem falls back to selecting on the spot
+        if settings.test_pool_enabled:
+            try:
+                hit = await pick_pool_test(db, test_type, reference_id, set_test.get("id"), user_id)
+            except Exception:
+                hit = None
+            if hit:
+                pool = hit["pool"]
+                await db.generated_tests.update_one(
+                    {"id": test_id},
+                    {"$set": {
+                        "name": f"{TEST_TYPE_LABELS.get(test_type, 'Test')} - {reference_name}",
+                        "reference_name": reference_name,
+                        "questions": hit["rows"],
+                        "total_questions": len(hit["rows"]),
+                        "time_limit_minutes": pool["time_limit_minutes"],
+                        "set_test_name": pool.get("set_test_name") or set_test["name"],
+                        "pool_test_id": pool["id"],
+                        "generation_status": GenerationStatus.COMPLETED.value,
+                        "generated_at": datetime.utcnow(),
+                    }}
+                )
+                return
 
         test_questions = []
 
@@ -415,6 +443,12 @@ async def generate_test(
             detail="Set test format not found"
         )
 
+    # Hidden (inactive) subjects and chapters: students cannot start a new test on them
+    if set_test["test_type"] in ("chapter", "subject"):
+        ref = await db[set_test["test_type"] + "s"].find_one({"id": data.reference_id}, {"_id": 0, "is_active": 1})
+        if ref is not None and ref.get("is_active") is False:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This is not available right now")
+
     test_id = str(uuid4())
     now = datetime.utcnow()
 
@@ -507,6 +541,8 @@ async def get_test_status(
             "reference_name": test["reference_name"],
             "generation_status": test["generation_status"],
             "error_message": test.get("error_message"),
+            "time_limit_minutes": test.get("time_limit_minutes"),
+            "total_questions": test.get("total_questions"),
             "created_at": test["created_at"],
         },
         "message": f"Test generation status: {test['generation_status']}"
@@ -542,6 +578,7 @@ async def get_tests_by_reference(
                 "reference_id": t["reference_id"],
                 "reference_name": t["reference_name"],
                 "total_questions": t["total_questions"],
+                "time_limit_minutes": t.get("time_limit_minutes"),
                 "generation_status": t["generation_status"],
                 "is_submitted": t["is_submitted"],
                 "score": t.get("score"),
@@ -593,6 +630,7 @@ async def get_user_tests(
                 "reference_id": t["reference_id"],
                 "reference_name": t["reference_name"],
                 "total_questions": t["total_questions"],
+                "time_limit_minutes": t.get("time_limit_minutes"),
                 "generation_status": t["generation_status"],
                 "is_submitted": t["is_submitted"],
                 "score": t.get("score"),
@@ -662,6 +700,7 @@ async def get_test(
             "reference_id": test["reference_id"],
             "reference_name": test["reference_name"],
             "total_questions": test["total_questions"],
+            "time_limit_minutes": test.get("time_limit_minutes"),
             "generation_status": test["generation_status"],
             "is_submitted": test["is_submitted"],
             "score": test.get("score"),

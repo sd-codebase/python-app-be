@@ -21,6 +21,8 @@ async def get_subjects(
         query["course_id"] = course_id
     if is_active is not None:
         query["is_active"] = is_active
+    else:
+        query["is_active"] = {"$ne": False}  # hidden subjects are not shown to students
 
     cursor = db.subjects.find(query).skip(skip).limit(limit)
     subjects = await cursor.to_list(length=limit)

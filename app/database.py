@@ -53,6 +53,14 @@ async def connect_to_mongo():
     for field in ("course_id", "subject_id", "chapter_id", "topic_id"):
         await db.questions.create_index([(field, 1), ("is_active", 1)])
 
+    # Pre-built tests (names are the defaults, same as the indexes already in production)
+    try:
+        await db.test_pool.create_index("id", unique=True)
+        await db.test_pool.create_index([("test_type", 1), ("reference_id", 1), ("seq", 1)], unique=True)
+        await db.test_pool.create_index([("test_type", 1), ("reference_id", 1), ("status", 1)])
+    except Exception as e:  # the pool is optional: a server without it still generates tests on the spot
+        print(f"test_pool indexes not created: {e}")
+
     # Predefined tests indexes
     await db.predefined_tests.create_index("id", unique=True)
     await db.predefined_tests.create_index("status")

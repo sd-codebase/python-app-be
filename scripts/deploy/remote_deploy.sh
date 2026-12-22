@@ -7,14 +7,15 @@ old=$(git rev-parse HEAD)
 # a "hand edit" = a changed tracked file, or a file inside app/ that git does not know (e.g. a route copied over by hand)
 hand_edits() { git status --porcelain --untracked-files=all -- app | grep -v '__pycache__'; git status --porcelain --untracked-files=no | grep -v '^.. app/'; }
 wait_healthy() { for i in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:$port/health)" = 200 ] && return 0; sleep 1; done; return 1; }
+py=python3; [ -x $dir/venv/bin/python ] && py=$dir/venv/bin/python   # the app's venv has pymongo (the pool check reads the database)
 checks() {
-  python3 $kit/live_check.py --base http://127.0.0.1:$port --env $dir/.env --baseline $kit/auth_baseline.json || return 1
+  $py $kit/live_check.py --base http://127.0.0.1:$port --env $dir/.env --baseline $kit/auth_baseline.json || return 1
   [ "$watch" -gt 0 ] && { sleep "$watch"; python3 $kit/traffic_watch.py --since "$1" --baseline $kit/auth_baseline.json || return 1; }
   return 0
 }
 rollback() { echo "ROLLBACK $name to $old"; git reset -q --hard "$old"; pm2 restart "$name" --update-env >/dev/null; wait_healthy && echo "rolled back, healthy" || echo "ROLLED BACK BUT NOT HEALTHY - look now"; }
 
-if [ "$mode" = "--check-only" ]; then python3 $kit/live_check.py --base http://127.0.0.1:$port --env $dir/.env --baseline $kit/auth_baseline.json; exit $?; fi
+if [ "$mode" = "--check-only" ]; then $py $kit/live_check.py --base http://127.0.0.1:$port --env $dir/.env --baseline $kit/auth_baseline.json; exit $?; fi
 if [ "$mode" = "--prepare" ]; then
   edits=$(hand_edits); [ -z "$edits" ] && { echo "$name: no hand edits, nothing to prepare"; exit 0; }
   save=/root/hand-edits-$(date +%F)/$name; mkdir -p "$save"; git diff -- . > "$save/tracked-edits.patch"
