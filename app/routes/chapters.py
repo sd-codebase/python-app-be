@@ -21,6 +21,8 @@ async def get_chapters(
         query["subject_id"] = subject_id
     if is_active is not None:
         query["is_active"] = is_active
+    else:
+        query["is_active"] = {"$ne": False}  # hidden chapters are not shown to students
 
     cursor = db.chapters.find(query).sort("order_num", 1).skip(skip).limit(limit)
     chapters = await cursor.to_list(length=limit)

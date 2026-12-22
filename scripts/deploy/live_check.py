@@ -11,6 +11,7 @@ Exit code 1 if anything failed.
 import argparse
 import json
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -21,12 +22,12 @@ MUST_WORK_WITH_TOKEN = ["/api/auth/me", "/api/set-tests", "/api/pyq/papers", "/a
                         "/api/user-tests", "/api/predefined-tests", "/api/support/unread"]
 
 
-def call(base, path, token=None, body=None):
+def call(base, path, token=None, body=None, method=None):
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
     request = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode(),
-                                     headers=headers, method="GET" if body is None else "POST")
+                                     headers=headers, method=method or ("GET" if body is None else "POST"))
     try:
         with urllib.request.urlopen(request, timeout=60) as r:
             return r.status, json.loads(r.read() or b"null")
@@ -34,6 +35,50 @@ def call(base, path, token=None, body=None):
         return e.code, None
     except Exception as e:  # connection refused, timeout
         return type(e).__name__, None
+
+
+def pool_checks(base, env, token, expect):
+    """Generate one chapter, subject and full-mock test as the demo user (needs pymongo: the server's venv python),
+    check each is served from the pool and takeable, then delete it. A server with no pool for a type skips that type."""
+    try:
+        from pymongo import MongoClient
+    except ImportError:
+        print("  note: pool check skipped (pymongo not available to this python)")
+        return
+    pool_on = env.get("TEST_POOL_ENABLED", "true").strip('"').lower() not in ("false", "0", "no")
+    db = MongoClient(env["MONGODB_URL"].strip('"'), serverSelectionTimeoutMS=8000)[env["DATABASE_NAME"].strip('"')]
+    for kind in ("chapter", "subject", "course"):
+        picked = list(db.test_pool.aggregate([{"$match": {"test_type": kind, "status": "active"}}, {"$sample": {"size": 1}}]))
+        if not picked:
+            print(f"  note: no pool {kind} tests on this server, {kind} pool check skipped")
+            continue
+        d = picked[0]
+        status, data = call(base, "/api/user-tests/generate", token, {"set_test_id": d["set_test_id"], "reference_id": d["reference_id"]})
+        if status == 400:
+            print(f"  note: demo user has too many unfinished tests, {kind} pool check skipped")
+            continue
+        expect(f"{kind} test generate", status, lambda s: s == 202)
+        if status != 202:
+            continue
+        tid = data["data"]["id"]
+        st = {}
+        for _ in range(40):
+            code, body = call(base, f"/api/user-tests/{tid}/status", token)
+            st = (body or {}).get("data") or {}
+            if st.get("generation_status") in ("completed", "failed"):
+                break
+            time.sleep(1)
+        expect(f"{kind} test completes", st.get("generation_status"), lambda s: s == "completed")
+        if st.get("generation_status") == "completed":
+            doc = db.generated_tests.find_one({"id": tid}, {"pool_test_id": 1})
+            if pool_on:
+                expect(f"{kind} test served from the pool", (doc or {}).get("pool_test_id"), lambda v: bool(v))
+                expect(f"{kind} status shows the pool test's time and count", (st.get("time_limit_minutes"), st.get("total_questions")),
+                       lambda v: v[0] == d["time_limit_minutes"] and v[1] == d["total_questions"])
+            code, body = call(base, f"/api/user-tests/{tid}/take", token)
+            expect(f"{kind} test can be taken", (code, len(((body or {}).get("data") or {}).get("questions", []))),
+                   lambda v: v[0] == 200 and v[1] > 0)
+        call(base, f"/api/user-tests/{tid}", token, method="DELETE")
 
 
 def main():
@@ -73,6 +118,7 @@ def main():
             method, path = key.split(" ", 1)
             if method == "GET" and "{" not in path and level == "login":
                 expect(f"login-only {path} without token", call(a.base, path)[0], lambda s: s in (401, 403))
+        pool_checks(a.base, env, token, expect)
         call(a.base, "/api/auth/logout", token, body={})
     print(f"live check on {a.base}: {checked} checks, {len(failures)} failed")
     for f in failures:
