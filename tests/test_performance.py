@@ -41,3 +41,12 @@ def test_small_chapters_are_not_ranked():
     meta = {"1": {"subject_id": "s1", "chapter_id": "c1", "difficulty": 1}}
     out = compute([attempt("chapter", [q("1", "wrong", sec=10)])], meta, {"subject": {}, "chapter": {}})
     assert out["weakest_chapters"] == [] and out["strongest_chapters"] == []
+
+
+def test_plan_has_chapter_steps_and_weekly_mock():
+    meta = {str(i): {"subject_id": "s1", "chapter_id": "c1", "difficulty": 1} for i in range(1, 7)}
+    qs = [q(str(i), "wrong", sec=5) for i in range(1, 7)]
+    out = compute([attempt("course", qs, neg=4.0)], meta, {"subject": {"s1": "Physics"}, "chapter": {"c1": "Optics"}})
+    kinds = [s["kind"] for s in out["plan"]]
+    assert kinds[0] == "chapter" and "Optics (Physics)" in out["plan"][0]["title"]
+    assert "guess" in kinds and kinds[-1] == "mock"
