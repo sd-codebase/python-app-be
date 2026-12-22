@@ -26,3 +26,13 @@ def test_summary_and_prompt_carry_no_identity():
     text = build_prompt(anonymous_summary(numbers, {"time_buckets": []}), "Marathi")
     assert "Newton laws" in text and "Marathi" in text
     assert "u1" not in text and "Asha" not in text
+
+
+def test_usable_models_keeps_generate_content_only():
+    from app.admin.ai.gemini_insights import usable_models
+    body = {"models": [
+        {"name": "models/embedding-001", "supportedGenerationMethods": ["embedContent"]},
+        {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent", "countTokens"]},
+        {"name": "models/imagen-x", "supportedGenerationMethods": ["generateContent"]},
+    ]}
+    assert usable_models(body) == ["gemini-2.5-flash", "imagen-x"]
