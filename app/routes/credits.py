@@ -1,4 +1,4 @@
-"""Credits: wallet balance, ad rewards, review charges (apps) and the ledger / manual adjustments (admin).
+"""Credits: wallet balance, ad rewards, review charges (apps).
 
 Everything is behind the `credits` flag (settings). With the flag off for a user these endpoints report
 {enabled: false} and the charge helpers do nothing, so behaviour is exactly as before.
@@ -13,14 +13,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.database import get_database
-from app.dependencies import get_current_active_user, require_admin
+from app.dependencies import get_current_active_user
 from app.models.response import APIResponse
 from app.routes.feature_flags import flag_on, get_setting
 from app.utils import credits as cr
 from app.utils.rate_limiter import limiter
 
 router = APIRouter(prefix="/credits", tags=["credits"])
-admin_router = APIRouter(prefix="/admin/credits", tags=["admin-credits"])
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -141,39 +140,3 @@ async def charge_review(request: Request, data: ReviewCharge, current_user: dict
     except cr.InsufficientCredits as e:
         raise insufficient(e)
     return APIResponse(message="OK", data={"enabled": True, "charged": cost if first else 0, "balance": balance})
-
-
-# ---------------- admin ----------------
-
-@admin_router.get("/{user_id}", response_model=APIResponse[Dict[str, Any]])
-async def admin_wallet(user_id: str, admin: dict = Depends(require_admin)):
-    db = get_database()
-    balance = await cr.get_balance(db, user_id)
-    rows = [r async for r in db.credit_ledger.find({"user_id": user_id}, {"_id": 0}).sort("at", -1).limit(300)]
-    return APIResponse(message="OK", data={"balance": balance, "ledger": rows})
-
-
-class Adjust(BaseModel):
-    amount: int = Field(..., description="Positive adds credits, negative takes them away")
-    reason: str = Field(..., min_length=3, max_length=200)
-
-
-@admin_router.post("/{user_id}/adjust", response_model=APIResponse[Dict[str, Any]])
-async def admin_adjust(user_id: str, data: Adjust, admin: dict = Depends(require_admin)):
-    db = get_database()
-    if data.amount == 0:
-        raise HTTPException(status_code=400, detail="Amount cannot be 0")
-    if not await db.users.find_one({"id": user_id}, {"_id": 1}):
-        raise HTTPException(status_code=404, detail="User not found")
-    cap = await get_setting(db, "credit_admin_max_adjust", 5000)
-    if abs(data.amount) > cap:
-        raise HTTPException(status_code=400, detail=f"Largest allowed adjustment is {cap}")
-    free = await get_setting(db, "credit_free_grant", cr.DEFAULT_FREE_GRANT)
-    try:
-        if data.amount > 0:
-            balance = await cr.grant(db, user_id, data.amount, "admin_credit", {}, None, data.reason, admin["id"], free_grant=free)
-        else:
-            balance = await cr.spend(db, user_id, -data.amount, "admin_debit", {}, None, data.reason, admin["id"], free_grant=free)
-    except cr.InsufficientCredits as e:
-        raise HTTPException(status_code=400, detail=f"The balance is only {e.balance}")
-    return APIResponse(message="Saved", data={"balance": balance})
