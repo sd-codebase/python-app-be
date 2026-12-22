@@ -1,8 +1,12 @@
 """Performance dashboard (Beta). Behind the `performance_dashboard` setting; numbers come from the user's own submitted attempts.
 The dashboard unlocks after `performance_unlock_mocks` (default 3) full mocks taken with a time-tracking app version."""
+import hashlib
+import secrets
+from datetime import datetime, timedelta
 from typing import Any, Dict
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from app.database import get_database
 from app.dependencies import get_current_active_user
@@ -10,6 +14,7 @@ from app.models.response import APIResponse
 from app.routes.feature_flags import flag_on, get_setting
 from app.utils import performance as perf
 from app.utils.rate_limiter import limiter
+from app.utils.security import create_access_token
 
 router = APIRouter(prefix="/performance", tags=["performance"])
 
@@ -63,3 +68,60 @@ async def dashboard_numbers(db, attempts: list, with_extras: bool = False):
         "chapter": {d["id"]: d.get("name", "") async for d in db.chapters.find({"id": {"$in": chapter_ids}}, {"_id": 0, "id": 1, "name": 1})},
     }
     return perf.compute(attempts, meta, names), (perf.web_extras(attempts, meta, names) if with_extras else None)
+
+
+# ---- Web dashboard link --------------------------------------------------------------------------------------------
+# The app asks for a one-time token, opens the course's web app with it, and the web app swaps it for a normal login.
+# Tokens live in THIS course's database and are exchanged on this course's API, so a NEET token can never open a
+# JEE Main session, even for the same WhatsApp number (each course has its own user record).
+LINK_MINUTES = 10
+
+
+class ExchangeBody(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+async def _insights_published(db, user_id: str) -> bool:
+    doc = await db.performance_ai.find_one({"user_id": user_id}, {"_id": 0, "published": 1})
+    return bool(((doc or {}).get("published") or {}).get("tips"))
+
+
+@router.post("/web-link", response_model=APIResponse[Dict[str, Any]])
+@limiter.limit("10/minute")
+async def create_web_link(request: Request, current_user: dict = Depends(get_current_active_user)):
+    """One-time link token for the signed-in student. Refused until the admin has PUBLISHED this student's insights."""
+    db = get_database()
+    version = request.headers.get("x-app-version")
+    platform = (request.headers.get("x-app-platform") or "").lower() or None
+    if not (await flag_on(db, "performance_dashboard", current_user, version, platform) and await flag_on(db, "performance_ai", current_user, version, platform)):
+        raise HTTPException(status_code=403, detail="The web dashboard is not available yet.")
+    if not await _insights_published(db, current_user["id"]):
+        raise HTTPException(status_code=403, detail="Your insights are still being prepared.")
+    token = secrets.token_urlsafe(32)
+    now = datetime.utcnow()
+    await db.performance_links.create_index("expires_at", expireAfterSeconds=0)
+    await db.performance_links.create_index("token_hash", unique=True)
+    await db.performance_links.insert_one({"token_hash": _hash(token), "user_id": current_user["id"], "created_at": now, "expires_at": now + timedelta(minutes=LINK_MINUTES), "used_at": None})
+    return APIResponse(message="OK", data={"token": token, "expires_in_seconds": LINK_MINUTES * 60})
+
+
+@router.post("/web-link/exchange", response_model=APIResponse[Dict[str, Any]])
+@limiter.limit("20/minute")
+async def exchange_web_link(request: Request, body: ExchangeBody):
+    """Swap a link token for a login. Works once, within the time limit, and only on the course that issued it."""
+    db = get_database()
+    now = datetime.utcnow()
+    doc = await db.performance_links.find_one_and_update(
+        {"token_hash": _hash(body.token), "used_at": None, "expires_at": {"$gt": now}}, {"$set": {"used_at": now}}
+    )
+    if not doc:
+        raise HTTPException(status_code=401, detail="This link has expired. Open the app and tap the card again.")
+    user = await db.users.find_one({"id": doc["user_id"]}, {"_id": 0, "id": 1, "role": 1, "is_active": 1, "is_verified": 1})
+    if not user or not user.get("is_active") or not user.get("is_verified"):
+        raise HTTPException(status_code=401, detail="This link is not valid.")
+    # Same kind of session the OTP login gives; it is for this course's web app only because the token was exchanged here.
+    return APIResponse(message="OK", data={"access_token": create_access_token(user["id"], user["role"])})
