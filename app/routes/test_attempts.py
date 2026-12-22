@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import uuid4
 from typing import List, Optional
-from fastapi import APIRouter, HTTPException, Depends, status
+from fastapi import APIRouter, HTTPException, Depends, Query, Request, status
 
 from app.utils.grading import score_question, STATUS_CORRECT, STATUS_PARTIAL, STATUS_WRONG
 from app.database import get_database
@@ -15,6 +15,7 @@ from app.models.test_attempt import (
     AttemptDetailResponse,
 )
 from app.dependencies import get_current_active_user
+from app.routes.credits import review_locked, review_not_paid
 from app.utils.rank_prediction import get_rank_prediction_from_test
 
 router = APIRouter(prefix="/tests", tags=["test-attempts"])
@@ -40,6 +41,7 @@ async def find_test(test_id: str):
 @router.post("/submit", response_model=APIResponse[SubmitTestResponse])
 async def submit_test(
     request: SubmitTestRequest,
+    http_request: Request,
     current_user: dict = Depends(get_current_active_user)
 ):
     """
@@ -204,6 +206,9 @@ async def submit_test(
             {"$set": {"is_submitted": True, "submitted_at": now, "score": score}}
         )
 
+    # Review is paid: when the server check is on, the answer key is not handed out here (the Review screen asks for it)
+    locked = await review_locked(db, current_user, http_request, test_type, attempt_id)
+    shown = [{**r, "correct_answer": ""} for r in results] if locked else results
     return {
         "data": {
             "attempt_id": attempt_id,
@@ -220,7 +225,7 @@ async def submit_test(
             "percentage": round(percentage, 2),
             "negative_marking_applied": negative_marks > 0,
             "time_taken_seconds": request.time_taken_seconds,
-            "results": [QuestionResult(**r).model_dump() for r in results],
+            "results": [QuestionResult(**r).model_dump() for r in shown],
             "submitted_at": now,
             "rank_prediction": rank_prediction,
         },
@@ -286,6 +291,8 @@ async def get_attempt_history(
 @router.get("/attempts/{attempt_id}", response_model=APIResponse[AttemptDetailResponse])
 async def get_attempt_detail(
     attempt_id: str,
+    request: Request,
+    for_: Optional[str] = Query(None, alias="for", max_length=10),
     current_user: dict = Depends(get_current_active_user)
 ):
     """Get detailed results of a specific attempt."""
@@ -312,6 +319,13 @@ async def get_attempt_detail(
             detail="You do not have permission to view this attempt"
         )
 
+    # Review is paid (server check, behind the review_gate flag): `?for=review` is refused until paid; other
+    # screens (result, analysis) get the same data without the answer key.
+    results_out = attempt["questions"]
+    if await review_locked(db, current_user, request, attempt.get("test_type"), attempt_id):
+        if for_ == "review":
+            raise review_not_paid()
+        results_out = [{**q, "correct_answer": ""} for q in results_out]
     return {
         "data": {
             "attempt_id": attempt["id"],
@@ -330,7 +344,7 @@ async def get_attempt_detail(
             "percentage": attempt["percentage"],
             "negative_marking_applied": attempt.get("negative_marks", 1.0) > 0,
             "time_taken_seconds": attempt.get("time_taken_seconds"),
-            "results": [QuestionResult(**q).model_dump() for q in attempt["questions"]],
+            "results": [QuestionResult(**q).model_dump() for q in results_out],
             "submitted_at": attempt["submitted_at"],
             "rank_prediction": attempt.get("rank_prediction"),
         },
