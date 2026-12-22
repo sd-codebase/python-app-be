@@ -41,6 +41,7 @@ from app.routes import (
 )
 from app.routes.study_materials import router as study_materials_router
 from app.routes.feature_flags import router as feature_flags_router, admin_router as admin_feature_flags_router
+from app.routes.app_version import router as app_version_router, version_gate
 
 
 @asynccontextmanager
@@ -59,6 +60,7 @@ app = FastAPI(
 )
 
 app.state.limiter = limiter
+app.middleware("http")(version_gate)  # 426 for builds below min_supported_version (setting)
 
 
 @app.exception_handler(RateLimitExceeded)
@@ -113,6 +115,7 @@ app.include_router(features_router, prefix="/api")
 # Per-version / per-user feature flags (apps read /features/me; admin edits)
 app.include_router(feature_flags_router, prefix="/api")
 app.include_router(admin_feature_flags_router, prefix="/api")
+app.include_router(app_version_router, prefix="/api")
 # Exam Configurations (admin manages exam data for rank prediction)
 app.include_router(exam_configs_router, prefix="/api")
 app.include_router(global_notifications_router, prefix="/api")
