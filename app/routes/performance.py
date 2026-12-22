@@ -67,7 +67,25 @@ async def dashboard_numbers(db, attempts: list, with_extras: bool = False):
         "subject": {d["id"]: d.get("name", "") async for d in db.subjects.find({"id": {"$in": subject_ids}}, {"_id": 0, "id": 1, "name": 1})},
         "chapter": {d["id"]: d.get("name", "") async for d in db.chapters.find({"id": {"$in": chapter_ids}}, {"_id": 0, "id": 1, "name": 1})},
     }
-    return perf.compute(attempts, meta, names), (perf.web_extras(attempts, meta, names) if with_extras else None)
+    extras = None
+    if with_extras:
+        extras = perf.web_extras(attempts, meta, names)
+        await _fill_missing_ranks(db, attempts)
+        extras["full"] = perf.full_dashboard(attempts, meta, names, await db.chapters.count_documents({}))
+    return perf.compute(attempts, meta, names), extras
+
+
+async def _fill_missing_ranks(db, attempts: list) -> None:
+    """Rank prediction comes from our static exam data (score to percentile). A full mock without a stored rank still gets one, in memory only."""
+    from app.utils.rank_prediction import get_rank_prediction_from_test
+
+    for a in attempts:
+        if a.get("test_type") != "course" or a.get("rank_prediction") or not a.get("reference_id") or a.get("max_score") is None:
+            continue
+        try:
+            a["rank_prediction"] = await get_rank_prediction_from_test(db, a.get("score") or 0, a["max_score"], "course", a["reference_id"])
+        except Exception:
+            a["rank_prediction"] = None
 
 
 # ---- Web dashboard link --------------------------------------------------------------------------------------------

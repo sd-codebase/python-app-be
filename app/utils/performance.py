@@ -338,3 +338,188 @@ def web_extras(attempts: List[dict], meta: Dict[str, dict], names: Dict[str, Dic
         "guessing": {"quick_wrong": quick_wrong, "share_of_wrong": round(100.0 * quick_wrong / wrong_total, 1) if wrong_total else None,
                      "skipped_after_time": unattempted_timed},
     }
+
+
+# ---------------------------------------------------------------------------------------------
+# Full dashboard metrics (admin preview and the student web dashboard). Every number is computed from
+# the student's own attempts. Nothing here is a target, a goal or an estimate we do not store.
+# ---------------------------------------------------------------------------------------------
+def _quantile(sorted_vals: List[float], p: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    k = (len(sorted_vals) - 1) * p
+    lo, hi = int(k), min(int(k) + 1, len(sorted_vals) - 1)
+    return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (k - lo)
+
+
+def full_dashboard(attempts: List[dict], meta: Dict[str, dict], names: Dict[str, Dict[str, str]], syllabus_chapters: int = 0) -> Dict[str, Any]:
+    from datetime import date, timedelta
+
+    attempts = sorted(attempts, key=lambda a: a.get("submitted_at") or 0)
+    sname = lambda sid: names["subject"].get(sid, "Other")
+    cname = lambda cid: names["chapter"].get(cid, "Chapter")
+
+    # ---- per full mock: result, time, subject split, chapter accuracy
+    mocks, chap_by_mock = [], []
+    for a in attempts:
+        qs = a.get("questions", [])
+        # A real sitting only: a "mock" with most questions left blank is not a mock
+        if a.get("test_type") != "course" or not qs or sum(1 for q in qs if _attempted(q)) < 0.5 * len(qs):
+            continue
+        mpq, neg = float(a.get("marks_per_question") or 4), float(a.get("negative_marks") or 0)
+        right = sum(1 for q in qs if _status(q) == "correct")
+        wrong = sum(1 for q in qs if _status(q) == "wrong")
+        subs: Dict[str, dict] = defaultdict(lambda: {"c": 0, "w": 0, "s": 0, "sec": 0})
+        chap: Dict[str, List[int]] = defaultdict(lambda: [0, 0])
+        for q in qs:
+            m = meta.get(q.get("question_id"), {})
+            sid, cid, st = m.get("subject_id") or "unknown", m.get("chapter_id"), _status(q)
+            s = subs[sid]
+            s["c"] += st == "correct"
+            s["w"] += st == "wrong"
+            s["s"] += not _attempted(q)
+            if _has_time(q):
+                s["sec"] += q["time_spent_seconds"]
+            if cid and st in ("correct", "wrong"):
+                chap[cid][0] += st == "correct"
+                chap[cid][1] += st == "wrong"
+        total_sec = sum(s["sec"] for s in subs.values()) or 0
+        when = a.get("submitted_at")
+        mocks.append({
+            "name": a.get("test_name"), "date": when.isoformat() if when else None, "score": a.get("score"), "max_score": a.get("max_score"),
+            "percentage": a.get("percentage"), "right": right, "wrong": wrong, "skipped": len(qs) - right - wrong, "questions": len(qs),
+            "time_minutes": round((a.get("time_taken_seconds") or 0) / 60), "limit_minutes": a.get("time_limit_minutes"),
+            "marks_per_question": mpq, "negative_per_wrong": neg,
+            "negative_marks": round(wrong * neg, 1), "marks_not_earned_wrong": round(wrong * mpq, 1), "marks_not_earned_skipped": round((len(qs) - right - wrong) * mpq, 1),
+            "subjects": [{"name": sname(sid), "accuracy": _pct(v["c"], v["w"]), "right": v["c"], "wrong": v["w"], "skipped": v["s"],
+                          "time_share": round(100.0 * v["sec"] / total_sec, 1) if total_sec else None, "seconds": v["sec"] if total_sec else None,
+                          "net_marks": round(v["c"] * mpq - v["w"] * neg, 1)} for sid, v in sorted(subs.items(), key=lambda kv: sname(kv[0])) if sid != "unknown"],
+            "rank": a.get("rank_prediction") if isinstance(a.get("rank_prediction"), dict) else None,
+        })
+        chap_by_mock.append({cid: _pct(v[0], v[1]) for cid, v in chap.items()})
+
+    # ---- chapter x mock heatmap (chapters answered in 2+ mocks) and first-to-latest movement
+    heat_ids = [c for c in {c for m in chap_by_mock for c in m} if sum(1 for m in chap_by_mock if m.get(c) is not None) >= 2]
+    sub_of = {}
+    for mm in meta.values():
+        if mm.get("chapter_id"):
+            sub_of[mm["chapter_id"]] = mm.get("subject_id")
+    heat_ids.sort(key=lambda c: ((chap_by_mock[-1].get(c) if chap_by_mock[-1].get(c) is not None else 101)))
+    heatmap = [{"chapter": cname(c), "subject": sname(sub_of.get(c)), "values": [m.get(c) for m in chap_by_mock]} for c in heat_ids[:14]]
+    movement = []
+    for c in heat_ids:
+        first = next((m[c] for m in chap_by_mock if m.get(c) is not None), None)
+        last = next((m[c] for m in reversed(chap_by_mock) if m.get(c) is not None), None)
+        if first is not None and last is not None:
+            movement.append({"chapter": cname(c), "first": first, "latest": last})
+    movement.sort(key=lambda x: x["latest"] - x["first"])
+
+    # ---- one walk over every timed/answered question: subject times (box plot), chapter loss and time, funnel, calendar
+    sub_times: Dict[str, List[int]] = defaultdict(list)
+    chap_loss: Dict[str, dict] = defaultdict(lambda: {"wrong": 0, "skipped": 0, "att": 0, "c": 0, "sec": 0, "timed": 0})
+    guess: Dict[str, List[int]] = defaultdict(lambda: [0, 0])  # quick wrong, wrong
+    skipped_long: Dict[str, List[int]] = defaultdict(lambda: [0, 0])  # count, seconds
+    per_day: Dict[str, int] = defaultdict(int)
+    tot_q = tot_att = tot_right = 0
+    buckets = {b[0]: [0, 0, 0] for b in TIME_BUCKETS}
+    sub_marks: Dict[str, dict] = defaultdict(lambda: {"net": 0.0, "sec": 0})
+    for a in attempts:
+        mpq, neg = float(a.get("marks_per_question") or 4), float(a.get("negative_marks") or 0)
+        when = a.get("submitted_at")
+        day = when.date().isoformat() if when else None
+        for q in a.get("questions", []):
+            m = meta.get(q.get("question_id"), {})
+            sid, cid, st = m.get("subject_id") or "unknown", m.get("chapter_id"), _status(q)
+            tot_q += 1
+            if day:
+                per_day[day] += 1
+            if _attempted(q):
+                tot_att += 1
+            tot_right += st == "correct"
+            if cid:
+                ch = chap_loss[cid]
+                ch["wrong"] += st == "wrong"
+                ch["skipped"] += not _attempted(q)
+                ch["att"] += _attempted(q)
+                ch["c"] += st == "correct"
+                if _has_time(q) and _attempted(q):
+                    ch["sec"] += q["time_spent_seconds"]
+                    ch["timed"] += 1
+            if sid != "unknown":
+                sub_marks[sid]["net"] += (mpq if st == "correct" else (-neg if st == "wrong" else 0))
+            if _has_time(q):
+                t_ = q["time_spent_seconds"]
+                if sid != "unknown":
+                    sub_marks[sid]["sec"] += t_
+                if _attempted(q):
+                    sub_times[sid].append(t_)
+                    for label, lo, hi in TIME_BUCKETS:
+                        if lo <= t_ < hi:
+                            buckets[label][0] += 1
+                            buckets[label][1] += st == "correct"
+                            buckets[label][2] += st == "wrong"
+                            break
+                    if st == "wrong":
+                        guess[sid][1] += 1
+                        guess[sid][0] += t_ < 15
+                elif t_ >= 45:
+                    skipped_long[sid][0] += 1
+                    skipped_long[sid][1] += t_
+
+    box = []
+    for sid, ts in sub_times.items():
+        if sid == "unknown" or len(ts) < 5:
+            continue
+        ts.sort()
+        box.append({"subject": sname(sid), "min": ts[0], "q1": round(_quantile(ts, 0.25)), "median": round(_quantile(ts, 0.5)), "q3": round(_quantile(ts, 0.75)), "max": ts[-1], "answers": len(ts)})
+    box.sort(key=lambda b: b["subject"])
+
+    chapters_all = []
+    for cid, v in chap_loss.items():
+        if v["att"] >= 5:
+            chapters_all.append({"chapter": cname(cid), "subject": sname(sub_of.get(cid)), "answered": v["att"], "accuracy": _pct(v["c"], v["wrong"]),
+                                 "wrong": v["wrong"], "skipped": v["skipped"], "avg_seconds": round(v["sec"] / v["timed"], 1) if v["timed"] else None})
+    neg_default = next((float(a.get("negative_marks") or 0) for a in attempts if a.get("negative_marks") is not None), 0.0)
+    mpq_default = next((float(a.get("marks_per_question") or 4) for a in attempts if a.get("marks_per_question")), 4.0)
+    pareto = sorted(({"chapter": c["chapter"], "subject": c["subject"], "marks_lost": round(c["wrong"] * (mpq_default + neg_default), 1)} for c in chapters_all if c["wrong"]), key=lambda x: -x["marks_lost"])[:8]
+    strongest = sorted((c for c in chapters_all if c["accuracy"] is not None), key=lambda c: -c["accuracy"])[:6]
+    sinks = sorted((c for c in chapters_all if c["avg_seconds"] is not None), key=lambda c: -c["avg_seconds"])[:8]
+
+    # ---- activity: last 84 days by day, weekday average, weekly table
+    today = date.today()
+    days84 = [{"date": (today - timedelta(days=i)).isoformat(), "questions": per_day.get((today - timedelta(days=i)).isoformat(), 0)} for i in range(83, -1, -1)]
+    wd_totals, wd_days = [0] * 7, [0] * 7
+    for iso, n in per_day.items():
+        d = date.fromisoformat(iso)
+        wd_totals[d.weekday()] += n
+        wd_days[d.weekday()] += 1
+    weekday = [{"day": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i], "average_questions": round(wd_totals[i] / wd_days[i]) if wd_days[i] else 0, "active_days": wd_days[i]} for i in range(7)]
+    weeks: Dict[int, dict] = defaultdict(lambda: {"tests": 0, "questions": 0, "c": 0, "w": 0})
+    for a in attempts:
+        when = a.get("submitted_at")
+        if not when:
+            continue
+        wk = when.date().toordinal() - when.date().weekday()
+        weeks[wk]["tests"] += 1
+        for q in a.get("questions", []):
+            weeks[wk]["questions"] += 1
+            weeks[wk]["c"] += _status(q) == "correct"
+            weeks[wk]["w"] += _status(q) == "wrong"
+    weekly = [{"week_start": date.fromordinal(k).isoformat(), "tests": v["tests"], "questions": v["questions"], "accuracy": _pct(v["c"], v["w"])} for k, v in sorted(weeks.items())[-8:]]
+
+    tried = len({c for c, v in chap_loss.items() if v["att"] > 0})
+    last = mocks[-1] if mocks else None
+    return {
+        "mocks": mocks, "heatmap": heatmap, "movement": movement[:8],
+        "time_box": box, "pareto": pareto, "strongest_chapters": strongest, "time_sinks": sinks, "chapters_all": chapters_all[:40],
+        "time_buckets": [{"label": l, "answers": v[0], "accuracy": _pct(v[1], v[2]), "wrong": v[2]} for l, v in buckets.items()],
+        "guessing_by_subject": [{"subject": sname(s), "quick_wrong": v[0], "wrong": v[1]} for s, v in sorted(guess.items(), key=lambda kv: sname(kv[0])) if s != "unknown"],
+        "skipped_after_look": [{"subject": sname(s), "count": v[0], "avg_seconds": round(v[1] / v[0]) if v[0] else 0} for s, v in sorted(skipped_long.items(), key=lambda kv: sname(kv[0])) if s != "unknown"],
+        "marks_per_minute": [{"subject": sname(s), "net_marks": round(v["net"], 1), "minutes": round(v["sec"] / 60, 1),
+                              "per_minute": round(v["net"] / (v["sec"] / 60), 2) if v["sec"] else None} for s, v in sorted(sub_marks.items(), key=lambda kv: sname(kv[0])) if s != "unknown"],
+        "funnel": {"questions": tot_q, "attempted": tot_att, "right": tot_right, "wrong": tot_att - tot_right},
+        "calendar_84_days": days84, "weekday": weekday, "weekly": weekly,
+        "coverage": {"chapters_tried": tried, "chapters_total": syllabus_chapters, "percent": round(100.0 * tried / syllabus_chapters) if syllabus_chapters else None},
+        "latest_mock_waterfall": ({"maximum": last["max_score"], "skipped_not_earned": last["marks_not_earned_skipped"], "wrong_not_earned": last["marks_not_earned_wrong"],
+                                   "negative_marks": last["negative_marks"], "score": last["score"]} if last else None),
+    }

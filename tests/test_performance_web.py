@@ -36,3 +36,19 @@ def test_web_extras_shapes_and_numbers():
 def test_web_extras_empty_is_safe():
     out = perf.web_extras([], {}, {"topic": {}, "chapter": {}, "subject": {}})
     assert out["activity"]["tests"] == 0 and out["mock_summary"] == {"count": 0} and out["chapters"] == []
+
+
+def test_full_dashboard_counts_only_real_mocks_and_computes_waterfall():
+    from app.utils.performance import full_dashboard
+
+    def mock(day, n_right, n_wrong, n_skip):
+        qs = [{"question_id": f"q{i}", "user_answer": "a", "status": "correct", "time_spent_seconds": 40} for i in range(n_right)]
+        qs += [{"question_id": f"w{i}", "user_answer": "b", "status": "wrong", "time_spent_seconds": 50} for i in range(n_wrong)]
+        qs += [{"question_id": f"s{i}", "user_answer": None, "status": "unanswered", "time_spent_seconds": 60} for i in range(n_skip)]
+        return {"test_type": "course", "submitted_at": datetime(2026, 12, day), "questions": qs, "marks_per_question": 4, "negative_marks": 1,
+                "score": n_right * 4 - n_wrong, "max_score": 40, "percentage": 10, "time_limit_minutes": 60, "time_taken_seconds": 1800, "test_name": f"M{day}"}
+
+    f = full_dashboard([mock(1, 0, 0, 10), mock(5, 5, 3, 2)], {}, {"subject": {}, "chapter": {}, "topic": {}}, 10)
+    assert len(f["mocks"]) == 1  # a sitting with everything skipped is not a mock
+    assert f["latest_mock_waterfall"] == {"maximum": 40, "skipped_not_earned": 8.0, "wrong_not_earned": 12.0, "negative_marks": 3.0, "score": 17}
+    assert f["funnel"]["questions"] == 20 and f["coverage"]["chapters_total"] == 10
