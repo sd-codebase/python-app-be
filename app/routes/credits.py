@@ -64,6 +64,25 @@ async def charge_generation(db, user: dict, request: Optional[Request], test_typ
     return cost
 
 
+async def review_locked(db, user: dict, request: Optional[Request], test_type: Optional[str], attempt_id: str) -> bool:
+    """True when this attempt's review must be paid for and has not been yet. Needs BOTH the `credits` flag and the
+    `review_gate` flag for the user and app version (so old app builds, which cannot pay, are never locked out).
+    Free reviews (cost 0) and attempts already paid (ledger key review:<attempt_id>) are never locked."""
+    if not await credits_on(db, user, request):
+        return False
+    v, p = _target(request)
+    if not await flag_on(db, "review_gate", user, v, p):
+        return False
+    s = await _settings(db, user, request)
+    if s["costs"][cr.COST_KEY.get(test_type or "", "chapter")]["review"] <= 0:
+        return False
+    return not await db.credit_ledger.find_one({"idem_key": f"review:{attempt_id}", "user_id": user["id"]}, {"_id": 1})
+
+
+def review_not_paid() -> HTTPException:
+    return HTTPException(status_code=402, detail={"code": "review_not_paid", "message": "Pay for the review first"})
+
+
 async def refund_generation(db, user_id: str, ref_id: str) -> None:
     """Give the generation charge back (generation failed). Safe to call when nothing was charged."""
     await cr.refund(db, user_id, f"gen:{ref_id}", "Test could not be generated")

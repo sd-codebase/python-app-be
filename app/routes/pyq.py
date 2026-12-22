@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from app.routes.credits import review_locked, review_not_paid
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
@@ -374,12 +375,14 @@ async def submit_attempt(attempt_id: str, request: SaveRequest, current_user: di
 
 
 @router.get("/attempts/{attempt_id}/review", response_model=APIResponse[Dict[str, Any]])
-async def review_attempt(attempt_id: str, current_user: dict = Depends(get_current_active_user)):
+async def review_attempt(attempt_id: str, request: Request, current_user: dict = Depends(get_current_active_user)):
     """A submitted attempt with the correct answers, marks per question and the solutions (when present)."""
     db = get_database()
     attempt = await _own_attempt(db, attempt_id, current_user)
     if attempt["status"] != "submitted":
         raise HTTPException(status_code=400, detail="This attempt has not been submitted")
+    if await review_locked(db, current_user, request, "pyq", attempt_id):
+        raise review_not_paid()
     questions = {q["id"]: q for q in await _paper_questions(db, attempt["paper_id"])}
 
     items = []
