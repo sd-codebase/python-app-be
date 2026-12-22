@@ -69,9 +69,13 @@ async def connect_to_mongo():
     await db.pyq_attempts.create_index([("user_id", 1), ("paper_id", 1), ("attempt_no", 1)], unique=True)
     await db.pyq_attempts.create_index([("user_id", 1), ("started_at", -1)])
 
-    # DPP attempts (one per user, date and subject set)
+    # DPP attempts (numbered per user, date and subject set; attempt_no is missing on old rows = 1)
     await db.dpp_attempts.create_index("id", unique=True)
-    await db.dpp_attempts.create_index([("user_id", 1), ("date", 1), ("subject_key", 1)], unique=True)
+    try:  # the old index allowed only one attempt a day; re-attempts need attempt_no in the key
+        await db.dpp_attempts.drop_index("user_id_1_date_1_subject_key_1")
+    except Exception:
+        pass
+    await db.dpp_attempts.create_index([("user_id", 1), ("date", 1), ("subject_key", 1), ("attempt_no", 1)], unique=True)
     await db.dpp_attempts.create_index([("user_id", 1), ("status", 1), ("date", 1)])
 
     # Global notifications
