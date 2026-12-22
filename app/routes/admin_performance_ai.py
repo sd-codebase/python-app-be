@@ -22,7 +22,7 @@ from app.utils.realistic_mocks import is_realistic_mock, mock_pipeline
 
 admin_router = APIRouter(prefix="/admin/performance-ai", tags=["admin-performance-ai"])
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 
 async def _secret(db) -> Dict[str, str]:
