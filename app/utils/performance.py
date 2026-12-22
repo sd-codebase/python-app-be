@@ -182,3 +182,159 @@ def build_plan(overall: dict, subjects: List[dict], weakest: List[dict], difficu
     steps.append({"kind": "mock", "title": "Take a full mock every week",
                   "detail": "Compare each one with the last, and revisit the concepts above after every mock."})
     return steps
+
+
+# ---------------------------------------------------------------------------------------------------------------------------
+# Extra metrics for the web dashboard only (GET /performance/me?view=web). The mobile screen does not ask for them.
+# ---------------------------------------------------------------------------------------------------------------------------
+TIME_BUCKETS = [("Under 30 s", 0, 30), ("30 to 60 s", 30, 60), ("1 to 2 min", 60, 120), ("Over 2 min", 120, 10 ** 9)]
+
+
+def _status(q: dict) -> Optional[str]:
+    return q.get("status") or ("correct" if q.get("is_correct") else None)
+
+
+def _pct(correct: int, wrong: int) -> Optional[float]:
+    return _acc(correct, wrong)
+
+
+def web_extras(attempts: List[dict], meta: Dict[str, dict], names: Dict[str, Dict[str, str]]) -> Dict[str, Any]:
+    attempts = sorted(attempts, key=lambda a: a.get("submitted_at") or 0)
+
+    # --- per test: accuracy and attempt rate, activity by week and type
+    per_test, by_type, days, weeks = [], defaultdict(int), set(), defaultdict(int)
+    for a in attempts:
+        qs = a.get("questions", [])
+        c = sum(1 for q in qs if _status(q) == "correct")
+        w = sum(1 for q in qs if _status(q) == "wrong")
+        att = sum(1 for q in qs if _attempted(q))
+        when = a.get("submitted_at")
+        by_type[a.get("test_type") or "other"] += 1
+        if when:
+            days.add(when.date().isoformat())
+            monday = (when.date().toordinal() - when.date().weekday())
+            weeks[monday] += 1
+        per_test.append({
+            "date": when.isoformat() if when else None, "name": a.get("test_name") or a.get("name"), "type": a.get("test_type"),
+            "accuracy": _pct(c, w), "attempt_rate": round(100.0 * att / len(qs), 1) if qs else None, "percentage": a.get("percentage"),
+        })
+    from datetime import date
+    last_weeks = sorted(weeks)[-8:]
+    activity = {
+        "tests": len(attempts), "active_days": len(days),
+        "questions": sum(len(a.get("questions", [])) for a in attempts),
+        "by_type": dict(by_type),
+        "tests_by_week": [{"week_start": date.fromordinal(k).isoformat(), "tests": weeks[k]} for k in last_weeks],
+    }
+
+    # --- mock summary
+    pcts = [a.get("percentage") for a in attempts if a.get("test_type") == "course" and isinstance(a.get("percentage"), (int, float))]
+    mock = {"count": len(pcts)}
+    if pcts:
+        mean = sum(pcts) / len(pcts)
+        last3 = pcts[-3:]
+        mock.update({
+            "best": round(max(pcts), 1), "average": round(mean, 1), "latest": round(pcts[-1], 1),
+            "change_vs_previous": round(pcts[-1] - pcts[-2], 1) if len(pcts) >= 2 else None,
+            "consistency_spread": round((sum((p - mean) ** 2 for p in pcts) / len(pcts)) ** 0.5, 1),
+            "recent_average": round(sum(last3) / len(last3), 1),
+        })
+
+    # --- walk every question once
+    sub = defaultdict(lambda: {"att": 0, "q": 0, "c": 0, "w": 0, "sec": 0, "timed": 0, "diff": defaultdict(lambda: [0, 0])})
+    chap = defaultdict(lambda: {"att": 0, "c": 0, "w": 0, "sec": 0, "timed": 0, "subject": ""})
+    bucket = {b[0]: [0, 0, 0] for b in TIME_BUCKETS}  # attempted, correct, wrong
+    topic_seq: Dict[str, List[int]] = defaultdict(list)  # 1 correct, 0 wrong, in time order
+    topic_info: Dict[str, dict] = {}
+    quick_wrong = wrong_total = unattempted_timed = 0
+    for a in attempts:
+        neg = float(a.get("negative_marks") or 0)
+        for q in a.get("questions", []):
+            m = meta.get(q.get("question_id"), {})
+            st = _status(q)
+            sid = m.get("subject_id") or "unknown"
+            s = sub[sid]
+            s["q"] += 1
+            if _attempted(q):
+                s["att"] += 1
+            if st == "correct":
+                s["c"] += 1
+            elif st == "wrong":
+                s["w"] += 1
+                wrong_total += 1
+            if m.get("difficulty") is not None and st in ("correct", "wrong"):
+                dd = s["diff"][int(m["difficulty"])]
+                dd[0] += st == "correct"
+                dd[1] += st == "wrong"
+            cid = m.get("chapter_id")
+            if cid and _attempted(q):
+                ch = chap[cid]
+                ch["subject"] = sid
+                ch["att"] += 1
+                ch["c"] += st == "correct"
+                ch["w"] += st == "wrong"
+            tid = m.get("topic_id")
+            if tid and st in ("correct", "wrong"):
+                topic_seq[tid].append(1 if st == "correct" else 0)
+                topic_info[tid] = {"chapter": m.get("chapter_id") or "", "subject": sid}
+            if _has_time(q):
+                t = q["time_spent_seconds"]
+                s["sec"] += t
+                s["timed"] += 1
+                if cid and _attempted(q):
+                    chap[cid]["sec"] += t
+                    chap[cid]["timed"] += 1
+                if _attempted(q):
+                    for label, lo, hi in TIME_BUCKETS:
+                        if lo <= t < hi:
+                            bucket[label][0] += 1
+                            bucket[label][1] += st == "correct"
+                            bucket[label][2] += st == "wrong"
+                            break
+                if st == "wrong" and t < 15:
+                    quick_wrong += 1
+                if not _attempted(q):
+                    unattempted_timed += 1
+
+    subjects = []
+    for sid, s in sub.items():
+        if sid == "unknown" and not s["att"]:
+            continue
+        subjects.append({
+            "subject_id": sid, "name": names["subject"].get(sid, "Other"), "questions": s["q"], "attempted": s["att"],
+            "skip_rate": round(100.0 * (s["q"] - s["att"]) / s["q"], 1) if s["q"] else None,
+            "accuracy": _pct(s["c"], s["w"]), "avg_seconds": round(s["sec"] / s["timed"], 1) if s["timed"] else None,
+            "by_difficulty": [{"level": k, "accuracy": _pct(v[0], v[1]), "attempted": v[0] + v[1]} for k, v in sorted(s["diff"].items())],
+        })
+    subjects.sort(key=lambda x: x["name"])
+
+    chapters = [
+        {"name": names["chapter"].get(cid, "Chapter"), "subject": names["subject"].get(v["subject"], ""), "attempted": v["att"],
+         "accuracy": _pct(v["c"], v["w"]), "avg_seconds": round(v["sec"] / v["timed"], 1) if v["timed"] else None}
+        for cid, v in chap.items() if v["att"] >= 5
+    ]
+    chapters.sort(key=lambda c: (c["accuracy"] if c["accuracy"] is not None else 101, -c["attempted"]))
+
+    improving, declining = [], []
+    for tid, seq in topic_seq.items():
+        if len(seq) < 6:
+            continue
+        half = len(seq) // 2
+        first, second = 100.0 * sum(seq[:half]) / half, 100.0 * sum(seq[half:]) / (len(seq) - half)
+        item = {"name": names["topic"].get(tid, "Concept"), "chapter": names["chapter"].get(topic_info[tid]["chapter"], ""),
+                "subject": names["subject"].get(topic_info[tid]["subject"], ""), "attempted": len(seq), "earlier": round(first), "recent": round(second)}
+        if second - first >= 15:
+            improving.append(item)
+        elif first - second >= 15:
+            declining.append(item)
+    improving.sort(key=lambda i: i["earlier"] - i["recent"])
+    declining.sort(key=lambda i: i["recent"] - i["earlier"])
+
+    time_buckets = [{"label": l, "attempted": v[0], "accuracy": _pct(v[1], v[2])} for l, v in bucket.items()]
+    return {
+        "activity": activity, "mock_summary": mock, "test_trend": per_test[-20:], "subjects_detail": subjects,
+        "chapters": chapters[:30], "improving_concepts": improving[:5], "declining_concepts": declining[:5],
+        "time_buckets": time_buckets,
+        "guessing": {"quick_wrong": quick_wrong, "share_of_wrong": round(100.0 * quick_wrong / wrong_total, 1) if wrong_total else None,
+                     "skipped_after_time": unattempted_timed},
+    }
