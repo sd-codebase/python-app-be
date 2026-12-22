@@ -52,3 +52,22 @@ def test_full_dashboard_counts_only_real_mocks_and_computes_waterfall():
     assert len(f["mocks"]) == 1
     assert f["latest_mock_waterfall"] == {"maximum": 40, "skipped_not_earned": 8.0, "wrong_not_earned": 12.0, "negative_marks": 3.0, "score": 17}
     assert f["funnel"]["questions"] == 20 and f["coverage"]["chapters_total"] == 10
+
+
+def test_missing_rank_is_filled_from_static_data_without_writing(monkeypatch):
+    import asyncio, os
+    os.environ.setdefault("ADMIN_MONGODB_URL", "mongodb://x"); os.environ.setdefault("ADMIN_JWT_SECRET", "t" * 40)
+    from app.admin import ai_insights
+    import app.utils.rank_prediction as rp
+
+    async def fake(db, score, max_score, test_type, reference_id):
+        return {"percentile": 50, "predicted_rank": 1000, "rank_range": {"lower": 900, "upper": 1100}}
+
+    monkeypatch.setattr(rp, "get_rank_prediction_from_test", fake)
+    have = {"test_type": "course", "reference_id": "r", "max_score": 720, "score": 100}
+    keep = {"test_type": "course", "reference_id": "r", "max_score": 720, "score": 100, "rank_prediction": {"predicted_rank": 7}}
+    chapter = {"test_type": "chapter", "reference_id": "r", "max_score": 40, "score": 10}
+    asyncio.run(ai_insights._fill_missing_ranks(None, [have, keep, chapter]))
+    assert have["rank_prediction"]["predicted_rank"] == 1000
+    assert keep["rank_prediction"]["predicted_rank"] == 7
+    assert "rank_prediction" not in chapter

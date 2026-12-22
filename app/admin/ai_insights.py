@@ -54,7 +54,22 @@ async def _realistic_counts(db, user_ids: Optional[list] = None) -> Dict[str, in
     return counts
 
 
+async def _fill_missing_ranks(db, attempts: list) -> None:
+    """Rank prediction comes from our static exam data (score to percentile), so a full mock that has no stored rank
+    can still get one. Done in memory for the dashboard only; nothing is written to the attempt."""
+    from app.utils.rank_prediction import get_rank_prediction_from_test
+
+    for a in attempts:
+        if a.get("test_type") != "course" or a.get("rank_prediction") or not a.get("reference_id") or a.get("max_score") is None:
+            continue
+        try:
+            a["rank_prediction"] = await get_rank_prediction_from_test(db, a.get("score") or 0, a["max_score"], "course", a["reference_id"])
+        except Exception:  # a missing exam config must not break the dashboard
+            a["rank_prediction"] = None
+
+
 async def _numbers(db, attempts: list):
+    await _fill_missing_ranks(db, attempts)
     qids = list({q["question_id"] for a in attempts for q in a.get("questions", [])})
     meta = {d["id"]: d async for d in db.questions.find({"id": {"$in": qids}}, {"_id": 0, "id": 1, "subject_id": 1, "chapter_id": 1, "topic_id": 1, "difficulty": 1})}
 
