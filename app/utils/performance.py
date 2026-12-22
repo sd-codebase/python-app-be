@@ -1,14 +1,14 @@
 """Performance dashboard numbers, worked out from a student's own submitted attempts (pure functions, no database).
 
 An attempt is the stored test_attempts document: questions[{question_id, status, user_answer, marks_awarded, time_spent_seconds?}],
-negative_marks, score, max_score, test_type, submitted_at. `meta` maps question_id -> {subject_id, chapter_id, difficulty}.
+negative_marks, score, max_score, test_type, submitted_at. `meta` maps question_id -> {subject_id, chapter_id, topic_id, difficulty}. A concept is a topic inside a chapter.
 Time numbers only use questions that carry time_spent_seconds (attempts made with a newer app).
 """
 from collections import defaultdict
 from typing import Any, Dict, List, Optional
 
 NEEDED_MOCKS_DEFAULT = 3
-MIN_CHAPTER_QUESTIONS = 5  # a chapter needs this many attempted questions before it is called strong or weak
+MIN_CONCEPT_QUESTIONS = 3  # a concept (topic) needs this many attempted questions before it is called strong or weak
 
 
 def _attempted(q: dict) -> bool:
@@ -38,9 +38,10 @@ def compute(attempts: List[dict], meta: Dict[str, dict], names: Dict[str, Dict[s
     time_correct = [0, 0]
     time_wrong = [0, 0]
     by_subject = defaultdict(lambda: {"questions": 0, "attempted": 0, "correct": 0, "wrong": 0, "sec": 0, "timed": 0})
-    by_chapter = defaultdict(lambda: {"attempted": 0, "correct": 0, "wrong": 0})
+    by_topic = defaultdict(lambda: {"attempted": 0, "correct": 0, "wrong": 0})
     by_diff = defaultdict(lambda: {"attempted": 0, "correct": 0, "wrong": 0})
-    chapter_subject: Dict[str, str] = {}
+    topic_chapter: Dict[str, str] = {}
+    topic_subject: Dict[str, str] = {}
     quick_wrong = 0  # wrong answers given in under 15 seconds: likely guesses
     slow_correct = 0  # correct answers that took over 2 minutes
 
@@ -63,9 +64,10 @@ def compute(attempts: List[dict], meta: Dict[str, dict], names: Dict[str, Dict[s
                 totals["wrong"] += 1
                 sub["wrong"] += 1
                 totals["negative_marks_lost"] += neg
-            if att and m.get("chapter_id"):
-                chapter_subject[m["chapter_id"]] = m.get("subject_id") or ""
-                ch = by_chapter[m["chapter_id"]]
+            if att and m.get("topic_id"):
+                topic_chapter[m["topic_id"]] = m.get("chapter_id") or ""
+                topic_subject[m["topic_id"]] = m.get("subject_id") or ""
+                ch = by_topic[m["topic_id"]]
                 ch["attempted"] += 1
                 ch["correct"] += status == "correct"
                 ch["wrong"] += status == "wrong"
@@ -101,12 +103,12 @@ def compute(attempts: List[dict], meta: Dict[str, dict], names: Dict[str, Dict[s
         })
     subjects.sort(key=lambda s: s["name"])
 
-    chapters = [
-        {"chapter_id": cid, "name": names["chapter"].get(cid, "Chapter"), "subject": names["subject"].get(chapter_subject.get(cid, ""), ""),
-         "attempted": v["attempted"], "accuracy": _acc(v["correct"], v["wrong"])}
-        for cid, v in by_chapter.items() if v["attempted"] >= MIN_CHAPTER_QUESTIONS
+    concepts = [
+        {"topic_id": tid, "name": names["topic"].get(tid, "Concept"), "chapter": names["chapter"].get(topic_chapter.get(tid, ""), ""),
+         "subject": names["subject"].get(topic_subject.get(tid, ""), ""), "attempted": v["attempted"], "accuracy": _acc(v["correct"], v["wrong"])}
+        for tid, v in by_topic.items() if v["attempted"] >= MIN_CONCEPT_QUESTIONS
     ]
-    ranked = sorted((c for c in chapters if c["accuracy"] is not None), key=lambda c: (c["accuracy"], -c["attempted"]))
+    ranked = sorted((c for c in concepts if c["accuracy"] is not None), key=lambda c: (c["accuracy"], -c["attempted"]))
     weakest = ranked[:5]
     strongest = [c for c in reversed(ranked) if c not in weakest][:5]
 
@@ -137,22 +139,23 @@ def compute(attempts: List[dict], meta: Dict[str, dict], names: Dict[str, Dict[s
             "quick_wrong": quick_wrong, "slow_correct": slow_correct,
         },
         "subjects": subjects,
-        "weakest_chapters": weakest,
-        "strongest_chapters": strongest,
+        "weakest_concepts": weakest,
+        "strongest_concepts": strongest,
         "difficulty": difficulty,
         "mock_trend": trend,
     }
 
 
 def build_plan(overall: dict, subjects: List[dict], weakest: List[dict], difficulty: List[dict], quick_wrong: int, slow_correct: int) -> List[dict]:
-    """A short, ordered improvement plan from the numbers. Rules only. Each step: {kind, title, detail, chapter_id?}."""
+    """A short, ordered improvement plan from the numbers. Rules only. Each step: {kind, title, detail, topic_id?}."""
     steps: List[dict] = []
     for c in weakest[:3]:
-        where = f" ({c['subject']})" if c.get("subject") else ""
+        where = ", ".join(x for x in (c.get("chapter"), c.get("subject")) if x)
         steps.append({
-            "kind": "chapter", "chapter_id": c["chapter_id"],
-            "title": f"Focus on {c['name']}{where}",
-            "detail": f"You get {c['accuracy']}% right here. Take a chapter test, then read every wrong answer's solution before the next one.",
+            "kind": "concept", "topic_id": c["topic_id"],
+            "title": f"Revise the concept: {c['name']}",
+            "detail": (f"From {where}. " if where else "") + f"You get {c['accuracy']}% of these right. Go through the concept once from your textbook, solve 10 questions on it"
+                      + (f" (take a test of {c['chapter']} and focus on them)" if c.get("chapter") else "") + ", then read the solution of every wrong one.",
         })
     scored = [s for s in subjects if s.get("accuracy") is not None and s["attempted"] >= 10]
     if len(scored) >= 2:
@@ -164,7 +167,7 @@ def build_plan(overall: dict, subjects: List[dict], weakest: List[dict], difficu
     easy = next((d for d in difficulty if d["level"] == 1 and d["accuracy"] is not None and d["attempted"] >= 10), None)
     if easy and easy["accuracy"] < 70:
         steps.append({"kind": "basics", "title": "Fix the basics first",
-                      "detail": f"You get only {easy['accuracy']}% of the easiest questions right. Revise the basics of your weak chapters before attempting harder questions."})
+                      "detail": f"You get only {easy['accuracy']}% of the easiest questions right. Revise the basics of your weak concepts before attempting harder questions."})
     rate = overall.get("attempt_rate")
     if rate is not None and rate < 60:
         steps.append({"kind": "attempt", "title": "Attempt more questions",
@@ -177,5 +180,5 @@ def build_plan(overall: dict, subjects: List[dict], weakest: List[dict], difficu
                       "detail": f"{slow_correct} right answers took over 2 minutes. Do timed chapter tests to bring that down."})
     steps = steps[:5]  # keep the plan short enough to act on
     steps.append({"kind": "mock", "title": "Take a full mock every week",
-                  "detail": "Compare each one with the last, and revisit the chapters above after every mock."})
+                  "detail": "Compare each one with the last, and revisit the concepts above after every mock."})
     return steps

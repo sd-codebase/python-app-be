@@ -34,11 +34,13 @@ async def my_performance(request: Request, current_user: dict = Depends(get_curr
     qids = list({q["question_id"] for a in attempts for q in a.get("questions", [])})
     meta = {
         d["id"]: d
-        async for d in db.questions.find({"id": {"$in": qids}}, {"_id": 0, "id": 1, "subject_id": 1, "chapter_id": 1, "difficulty": 1})
+        async for d in db.questions.find({"id": {"$in": qids}}, {"_id": 0, "id": 1, "subject_id": 1, "chapter_id": 1, "topic_id": 1, "difficulty": 1})
     }
     subject_ids = list({m["subject_id"] for m in meta.values() if m.get("subject_id")})
     chapter_ids = list({m["chapter_id"] for m in meta.values() if m.get("chapter_id")})
+    topic_ids = list({m["topic_id"] for m in meta.values() if m.get("topic_id")})
     names = {
+        "topic": {d["id"]: d.get("name", "") async for d in db.topics.find({"id": {"$in": topic_ids}}, {"_id": 0, "id": 1, "name": 1})},
         "subject": {d["id"]: d.get("name", "") async for d in db.subjects.find({"id": {"$in": subject_ids}}, {"_id": 0, "id": 1, "name": 1})},
         "chapter": {d["id"]: d.get("name", "") async for d in db.chapters.find({"id": {"$in": chapter_ids}}, {"_id": 0, "id": 1, "name": 1})},
     }
