@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.admin.ai import performance as perf
-from app.admin.ai.gemini_insights import GeminiError, anonymous_summary, generate
+from app.admin.ai.gemini_insights import GeminiError, anonymous_summary, generate, list_models
 from app.admin.ai.realistic_mocks import is_realistic_mock, mock_pipeline
 from app.admin.auth import audit, require_admin_session
 from app.admin.db import app_db, edit_db, panel
@@ -125,6 +125,15 @@ async def save_config(app: str, body: ConfigBody, session: dict = Depends(requir
     await audit("ai_config_saved", session["admin_id"], None, changed=[k for k in upd if k != "updated_at"])
     sec = await _secret()
     return {"data": {"key_set": bool(sec["api_key"]), "model": sec["model"]}}
+
+
+@router.get("/models")
+async def models(app: str):
+    """The models the saved key can use, straight from Google, so the model name is never a guess."""
+    try:
+        return {"data": await list_models((await _secret())["api_key"])}
+    except GeminiError as error:
+        raise HTTPException(status_code=502, detail=str(error))
 
 
 @router.delete("/config/key")

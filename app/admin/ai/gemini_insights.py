@@ -83,5 +83,29 @@ async def generate(summary: Dict[str, Any], language: str, api_key: str, model: 
     if r.status_code == 429:
         raise GeminiError("Gemini free limit reached (429). Try again later.")
     if r.status_code != 200:
-        raise GeminiError(f"Gemini answered {r.status_code}")
+        raise GeminiError(f"Gemini answered {r.status_code}: {_error_text(r)}")
     return parse_reply(r.json())
+
+
+def _error_text(r) -> str:
+    """Google's own reason (for example 'model not found' or 'API key not valid'); it never contains our key."""
+    try:
+        return str(r.json().get("error", {}).get("message", ""))[:200]
+    except ValueError:
+        return ""
+
+
+def usable_models(body: Dict[str, Any]) -> List[str]:
+    """Names (without the 'models/' prefix) of the models this key can call with generateContent, text models first."""
+    names = [m["name"].split("/", 1)[-1] for m in body.get("models", []) if "generateContent" in m.get("supportedGenerationMethods", []) and m.get("name")]
+    return sorted(set(names), key=lambda n: (not n.startswith("gemini"), n))
+
+
+async def list_models(api_key: str) -> List[str]:
+    if not api_key:
+        raise GeminiError("The Gemini API key is not set. Save it in the admin dashboard first.")
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.get("https://generativelanguage.googleapis.com/v1beta/models", params={"pageSize": 200}, headers={"x-goog-api-key": api_key})
+    if r.status_code != 200:
+        raise GeminiError(f"Gemini answered {r.status_code}: {_error_text(r)}")
+    return usable_models(r.json())
