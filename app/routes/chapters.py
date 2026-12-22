@@ -1,5 +1,7 @@
 from typing import List, Optional
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from app.dependencies import get_current_active_user
 
 from app.database import get_database
 from app.models.chapter import Chapter
@@ -8,7 +10,7 @@ from app.models.response import APIResponse
 router = APIRouter(prefix="/chapters", tags=["chapters"])
 
 
-@router.get("/", response_model=APIResponse[List[Chapter]])
+@router.get("/", dependencies=[Depends(get_current_active_user)], response_model=APIResponse[List[Chapter]])
 async def get_chapters(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
@@ -27,7 +29,7 @@ async def get_chapters(
     return {"data": chapters, "message": "Chapters retrieved successfully"}
 
 
-@router.get("/{chapter_id}", response_model=APIResponse[Chapter])
+@router.get("/{chapter_id}", dependencies=[Depends(get_current_active_user)], response_model=APIResponse[Chapter])
 async def get_chapter(chapter_id: str):
     db = get_database()
     chapter = await db.chapters.find_one({"id": chapter_id})
