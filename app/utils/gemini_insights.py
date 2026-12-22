@@ -15,12 +15,19 @@ class GeminiError(Exception):
     pass
 
 
-def anonymous_summary(d: Dict[str, Any]) -> Dict[str, Any]:
+def anonymous_summary(d: Dict[str, Any], extras: Dict[str, Any] = None) -> Dict[str, Any]:
     """The part of the computed dashboard that is sent to Gemini. Pure numbers and subject/topic names."""
     def concept(c):
         return {"concept": c.get("name"), "chapter": c.get("chapter"), "subject": c.get("subject"), "attempted": c.get("attempted"), "accuracy_percent": c.get("accuracy")}
 
+    x = extras or {}
     return {
+        "activity": x.get("activity"),
+        "mock_summary": x.get("mock_summary"),
+        "time_by_answer_duration": x.get("time_buckets"),
+        "guessing": x.get("guessing"),
+        "improving_concepts": [{"concept": c["name"], "earlier_percent": c["earlier"], "recent_percent": c["recent"]} for c in x.get("improving_concepts", [])],
+        "declining_concepts": [{"concept": c["name"], "earlier_percent": c["earlier"], "recent_percent": c["recent"]} for c in x.get("declining_concepts", [])],
         "overall": d.get("overall"),
         "time_habits": d.get("time"),
         "subjects": [{k: s.get(k) for k in ("name", "attempted", "correct", "wrong", "accuracy", "avg_seconds")} for s in d.get("subjects", [])],

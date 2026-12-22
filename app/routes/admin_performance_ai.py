@@ -36,9 +36,9 @@ async def _make(db, user_id: str, language: str) -> Dict[str, Any]:
     progress = perf.mock_progress(attempts, needed)
     if not progress["unlocked"]:
         raise HTTPException(status_code=409, detail=f"Dashboard not unlocked yet ({progress['done']}/{progress['needed']} full mocks)")
-    numbers = await dashboard_numbers(db, attempts)
+    numbers, extras = await dashboard_numbers(db, attempts, with_extras=True)
     try:
-        out = await generate(anonymous_summary(numbers), language)
+        out = await generate(anonymous_summary(numbers, extras), language)
     except GeminiError as e:
         raise HTTPException(status_code=502, detail=str(e))
     doc = {"user_id": user_id, **out, "language": language, "model": settings.gemini_model, "based_on_tests": numbers["overall"]["tests"], "generated_at": datetime.utcnow().isoformat() + "Z"}
