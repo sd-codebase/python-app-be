@@ -41,6 +41,8 @@ from app.routes import (
 )
 from app.routes.study_materials import router as study_materials_router
 from app.routes.feature_flags import router as feature_flags_router
+from app.routes.admin_feature_flags import admin_router as admin_feature_flags_router
+from app.routes.admin_credits import admin_router as admin_credits_router
 from app.routes.app_version import router as app_version_router, version_gate
 from app.routes.credits import router as credits_router
 from app.routes.performance import router as performance_router
@@ -116,6 +118,8 @@ app.include_router(share_router, prefix="/api")
 app.include_router(features_router, prefix="/api")
 # Per-version / per-user feature flags (apps read /features/me; admin edits)
 app.include_router(feature_flags_router, prefix="/api")
+app.include_router(admin_feature_flags_router, prefix="/api")
+app.include_router(admin_credits_router, prefix="/api")
 app.include_router(app_version_router, prefix="/api")
 app.include_router(credits_router, prefix="/api")
 app.include_router(performance_router, prefix="/api")
