@@ -78,8 +78,11 @@ async def generate(summary: Dict[str, Any], language: str, api_key: str, model: 
         "contents": [{"parts": [{"text": build_prompt(summary, language)}]}],
         "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json"},
     }
-    async with httpx.AsyncClient(timeout=60) as c:
-        r = await c.post(API.format(model=model), json=payload, headers={"x-goog-api-key": api_key})
+    try:
+        async with httpx.AsyncClient(timeout=90) as c:
+            r = await c.post(API.format(model=model), json=payload, headers={"x-goog-api-key": api_key})
+    except httpx.TimeoutException:
+        raise GeminiError(f"Gemini did not answer in time with {model}. Try again or pick a lighter model.")
     if r.status_code == 429:
         raise GeminiError("Gemini free limit reached (429). Try again later.")
     if r.status_code != 200:
@@ -90,7 +93,7 @@ async def generate(summary: Dict[str, Any], language: str, api_key: str, model: 
 def _error_text(r) -> str:
     """Google's own reason (for example 'model not found' or 'API key not valid'); it never contains our key."""
     try:
-        return str(r.json().get("error", {}).get("message", ""))[:200]
+        return str(r.json().get("error", {}).get("message", ""))[:400]
     except ValueError:
         return ""
 

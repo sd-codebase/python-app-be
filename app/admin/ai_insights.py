@@ -24,7 +24,7 @@ from app.admin.safe import clean
 
 router = APIRouter(prefix="/apps/{app}/ai-insights", tags=["admin-ai-insights"], dependencies=[Depends(require_admin_session)])
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"  # gemini-2.5-flash is refused for new keys (2026-12)
 MAX_ATTEMPTS = 60
 MS = 20000
 
