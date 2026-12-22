@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     # Set TEST_POOL_ENABLED=false in .env and restart to go back to on-the-spot selection, no code deploy needed.
     test_pool_enabled: bool = True
 
+    # Admin-triggered AI insights for the performance dashboard (admin-ui-api branch only). Key stays in .env, never in code.
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+
     # Test Settings
     test_num_questions: int = 30
     test_negative_marking: bool = True
