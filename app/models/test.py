@@ -57,9 +57,9 @@ class TestGenerationResponse(BaseModel):
     reference_name: str
     generation_status: str
     error_message: Optional[str] = None
-    # Filled once generated; a pool test can differ from the format it was asked for
-    total_questions: Optional[int] = None
+    # Filled once the test is built; a pre-built test can differ from the format's count and time
     time_limit_minutes: Optional[int] = None
+    total_questions: Optional[int] = None
     created_at: datetime
 
 

@@ -4,6 +4,7 @@ from uuid import uuid4
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, status, Request, Query
 from fastapi.security import HTTPAuthorizationCredentials
+from pymongo import ReturnDocument
 
 from app.database import get_database
 from app.utils.rate_limiter import limiter
@@ -16,12 +17,11 @@ from app.models.user import (
     UpdateWhatsAppRequest,
     VerifyUpdateWhatsAppRequest,
     UpdateNameRequest,
-    AdminLoginRequest,
     TokenResponse,
     UserResponse,
     UserRole,
 )
-from app.utils.security import create_access_token, verify_password
+from app.utils.security import create_access_token
 from app.utils.otp import generate_otp, get_otp_expiry, is_otp_valid
 from app.utils.whatsapp import send_whatsapp_otp
 from app.dependencies import get_current_active_user, security
@@ -29,45 +29,25 @@ from app.config import settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+MAX_OTP_TRIES = 5
 
-@router.post("/login", response_model=APIResponse[TokenResponse])
-@limiter.limit("5/minute")
-async def admin_login(request: Request, data: AdminLoginRequest):
-    """Email + password login for the admin panel. Admin accounts only; students use WhatsApp OTP."""
-    db = get_database()
-    invalid = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Invalid email or password",
+
+async def count_otp_try(db, query: dict) -> int:
+    """Count one guess against the user's current OTP. The count is one atomic step, so
+    many guesses sent at the same moment still add up. After MAX_OTP_TRIES wrong guesses the OTP is cancelled."""
+    user = await db.users.find_one_and_update(query, {"$inc": {"otp_attempts": 1}}, return_document=ReturnDocument.AFTER)
+    tries = (user or {}).get("otp_attempts") or 0
+    if tries > MAX_OTP_TRIES:
+        await cancel_otp(db, query)
+    return tries
+
+
+async def cancel_otp(db, query: dict):
+    await db.users.update_one(query, {"$set": {"otp_code": None, "otp_expiry": None}})
+    raise HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail="Too many wrong attempts. Please request a new OTP.",
     )
-
-    # Emails are stored as typed, so match exactly but ignore case
-    user = await db.users.find_one({"email": {"$regex": f"^{re.escape(data.email)}$", "$options": "i"}})
-    if not user or not user.get("password_hash"):
-        raise invalid
-
-    if not verify_password(data.password, user["password_hash"]):
-        raise invalid
-
-    # Same error as a wrong password, so this can't be used to find out which emails are admins
-    if user.get("role") != UserRole.ADMIN:
-        raise invalid
-
-    if not user.get("is_active"):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Account is deactivated",
-        )
-
-    access_token = create_access_token(user["id"], user["role"])
-
-    return {
-        "data": {
-            "access_token": access_token,
-            "token_type": "bearer",
-            "role": user["role"],
-        },
-        "message": "Login successful",
-    }
 
 
 @router.post("/send-whatsapp-otp", response_model=APIResponse)
@@ -92,6 +72,7 @@ async def send_otp(request: Request, data: SendWhatsAppOTPRequest):
                 "$set": {
                     "otp_code": otp,
                     "otp_expiry": get_otp_expiry(),
+                    "otp_attempts": 0,
                     "updated_at": now,
                 }
             }
@@ -113,6 +94,7 @@ async def send_otp(request: Request, data: SendWhatsAppOTPRequest):
             "country_code": "91",
             "otp_code": otp,
             "otp_expiry": get_otp_expiry(),
+            "otp_attempts": 0,
             "created_at": now,
             "updated_at": now,
         }
@@ -135,11 +117,12 @@ async def send_otp(request: Request, data: SendWhatsAppOTPRequest):
 
 
 @router.post("/verify-whatsapp-otp", response_model=APIResponse[VerifyWhatsAppOTPResponse])
-async def verify_whatsapp_otp(request: VerifyWhatsAppOTPRequest):
+@limiter.limit("10/minute")
+async def verify_whatsapp_otp(request: Request, body: VerifyWhatsAppOTPRequest):
     """Verify WhatsApp OTP. Returns token for existing users, is_new_user flag for new users."""
     db = get_database()
 
-    user = await db.users.find_one({"whatsapp_number": request.phone})
+    user = await db.users.find_one({"whatsapp_number": body.phone})
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -148,17 +131,19 @@ async def verify_whatsapp_otp(request: VerifyWhatsAppOTPRequest):
 
     is_demo = (
         settings.demo_whatsapp_number
-        and request.phone == settings.demo_whatsapp_number
+        and body.phone == settings.demo_whatsapp_number
     )
 
     if is_demo:
         # Demo account: verify against hardcoded OTP only
-        if request.otp != settings.demo_otp:
+        if body.otp != settings.demo_otp:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid OTP"
             )
     else:
+        tries = await count_otp_try(db, {"whatsapp_number": body.phone})
+
         if not user.get("otp_code") or not user.get("otp_expiry"):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -171,7 +156,9 @@ async def verify_whatsapp_otp(request: VerifyWhatsAppOTPRequest):
                 detail="OTP has expired"
             )
 
-        if user["otp_code"] != request.otp:
+        if user["otp_code"] != body.otp:
+            if tries >= MAX_OTP_TRIES:
+                await cancel_otp(db, {"whatsapp_number": body.phone})
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid OTP"
@@ -179,11 +166,12 @@ async def verify_whatsapp_otp(request: VerifyWhatsAppOTPRequest):
 
     # Clear OTP
     await db.users.update_one(
-        {"whatsapp_number": request.phone},
+        {"whatsapp_number": body.phone},
         {
             "$set": {
                 "otp_code": None,
                 "otp_expiry": None,
+                "otp_attempts": 0,
                 "updated_at": datetime.utcnow(),
             }
         }
@@ -211,7 +199,7 @@ async def verify_whatsapp_otp(request: VerifyWhatsAppOTPRequest):
     else:
         # New user — mark active but not verified yet (needs name)
         await db.users.update_one(
-            {"whatsapp_number": request.phone},
+            {"whatsapp_number": body.phone},
             {"$set": {"is_active": True, "updated_at": datetime.utcnow()}}
         )
         return {
@@ -223,11 +211,12 @@ async def verify_whatsapp_otp(request: VerifyWhatsAppOTPRequest):
 
 
 @router.post("/complete-registration", response_model=APIResponse[TokenResponse])
-async def complete_registration(request: CompleteRegistrationRequest):
+@limiter.limit("10/minute")
+async def complete_registration(request: Request, body: CompleteRegistrationRequest):
     """Complete registration for new users by setting their name."""
     db = get_database()
 
-    user = await db.users.find_one({"whatsapp_number": request.phone})
+    user = await db.users.find_one({"whatsapp_number": body.phone})
     if not user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -248,10 +237,10 @@ async def complete_registration(request: CompleteRegistrationRequest):
 
     # Set name and mark verified
     await db.users.update_one(
-        {"whatsapp_number": request.phone},
+        {"whatsapp_number": body.phone},
         {
             "$set": {
-                "full_name": request.full_name,
+                "full_name": body.full_name,
                 "is_verified": True,
                 "updated_at": datetime.utcnow(),
             }
@@ -271,7 +260,9 @@ async def complete_registration(request: CompleteRegistrationRequest):
 
 
 @router.post("/update-whatsapp", response_model=APIResponse)
+@limiter.limit("3/minute")
 async def update_whatsapp(
+    request: Request,
     data: UpdateWhatsAppRequest,
     current_user: dict = Depends(get_current_active_user)
 ):
@@ -297,6 +288,7 @@ async def update_whatsapp(
                 "pending_whatsapp_number": phone,
                 "otp_code": otp,
                 "otp_expiry": get_otp_expiry(),
+                "otp_attempts": 0,
                 "updated_at": datetime.utcnow(),
             }
         }
@@ -316,7 +308,9 @@ async def update_whatsapp(
 
 
 @router.post("/verify-update-whatsapp", response_model=APIResponse)
+@limiter.limit("10/minute")
 async def verify_update_whatsapp(
+    request: Request,
     data: VerifyUpdateWhatsAppRequest,
     current_user: dict = Depends(get_current_active_user)
 ):
@@ -330,6 +324,8 @@ async def verify_update_whatsapp(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No WhatsApp number update requested"
         )
+
+    tries = await count_otp_try(db, {"id": current_user["id"]})
 
     if user["pending_whatsapp_number"] != data.phone:
         raise HTTPException(
@@ -350,6 +346,8 @@ async def verify_update_whatsapp(
         )
 
     if user["otp_code"] != data.otp:
+        if tries >= MAX_OTP_TRIES:
+            await cancel_otp(db, {"id": current_user["id"]})
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid OTP"
@@ -364,6 +362,7 @@ async def verify_update_whatsapp(
                 "pending_whatsapp_number": None,
                 "otp_code": None,
                 "otp_expiry": None,
+                "otp_attempts": 0,
                 "updated_at": datetime.utcnow(),
             }
         }
@@ -470,20 +469,6 @@ async def logout(
         "data": None,
         "message": "Logged out successfully"
     }
-
-
-@router.post("/anonymous", response_model=APIResponse[TokenResponse])
-@limiter.limit("10/minute")
-async def anonymous_access(request: Request):
-    """Guest (anonymous) access has been removed; students must sign in.
-
-    Older app versions still call this endpoint from their "Skip Login" button,
-    so it answers with a clear message instead of creating a temp user.
-    """
-    raise HTTPException(
-        status_code=status.HTTP_410_GONE,
-        detail="Guest access is no longer available. Please sign in with your WhatsApp number.",
-    )
 
 
 @router.delete("/delete-my-account", response_model=APIResponse)

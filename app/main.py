@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
+from app.config import settings
 from app.database import connect_to_mongo, close_mongo_connection
 from app.utils.rate_limiter import limiter
 from app.routes import (
@@ -13,12 +14,9 @@ from app.routes import (
     subjects_router,
     chapters_router,
     topics_router,
-    migration_router,
     auth_router,
     user_tests_router,
     set_tests_router,
-    admin_users_router,
-    admin_predefined_tests_router,
     predefined_tests_router,
     test_attempts_router,
     public_router,
@@ -31,13 +29,9 @@ from app.routes import (
     exam_configs_router,
     global_notifications_router,
     activity_logs_router,
-    admin_activity_logs_router,
     question_reports_router,
-    admin_question_reports_router,
     offer_banner_router,
-    admin_offer_banner_router,
     support_router,
-    admin_support_router,
 )
 from app.routes.study_materials import router as study_materials_router
 from app.routes.feature_flags import router as feature_flags_router
@@ -61,6 +55,10 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
     swagger_ui_parameters={"persistAuthorization": True},
+    # The API description is for development only
+    docs_url="/docs" if settings.environment.lower() == "development" else None,
+    redoc_url="/redoc" if settings.environment.lower() == "development" else None,
+    openapi_url="/openapi.json" if settings.environment.lower() == "development" else None,
 )
 
 app.state.limiter = limiter
@@ -97,13 +95,10 @@ app.include_router(topics_router, prefix="/api")
 app.include_router(study_materials_router, prefix="/api")
 app.include_router(public_router, prefix="/api")
 app.include_router(public_solutions_router, prefix="/api")
-app.include_router(migration_router, prefix="/api")
 app.include_router(set_tests_router, prefix="/api")
-app.include_router(admin_users_router, prefix="/api")
 # User Generated Tests (private to each user)
 app.include_router(user_tests_router, prefix="/api")
 # Predefined Tests (admin creates, all users can take)
-app.include_router(admin_predefined_tests_router, prefix="/api")
 app.include_router(predefined_tests_router, prefix="/api")
 # Unified Test Attempts (submit any test, view history)
 app.include_router(test_attempts_router, prefix="/api")
@@ -128,14 +123,10 @@ app.include_router(exam_configs_router, prefix="/api")
 app.include_router(global_notifications_router, prefix="/api")
 # Activity logs (app usage events, pre-login activity linked to the user at login)
 app.include_router(activity_logs_router, prefix="/api")
-app.include_router(admin_activity_logs_router, prefix="/api")
 # Question reports (students report a question from review; admins triage)
 app.include_router(question_reports_router, prefix="/api")
-app.include_router(admin_question_reports_router, prefix="/api")
 app.include_router(offer_banner_router, prefix="/api")
-app.include_router(admin_offer_banner_router, prefix="/api")
 app.include_router(support_router, prefix="/api")
-app.include_router(admin_support_router, prefix="/api")
 
 
 @app.get("/")

@@ -115,19 +115,4 @@ data/
     └── ... (multiple files supported)
 ```
 
-### Migration API
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/migrate/` | Run migration from JSON files |
-| DELETE | `/api/migrate/clear` | Clear all data from all collections |
-
-### How Migration Works
-1. New UUIDs are generated for all records in MongoDB
-2. Foreign key relationships are automatically remapped
-3. Data is inserted in dependency order: courses → subjects → chapters → topics → questions
-
-### Run Migration
-```bash
-curl -X POST http://localhost:8000/api/migrate/
-```
+Data is loaded with scripts run on the server; there is no migration API. Admin actions are not part of this app either: they live in the admin service on the `feature/admin-dashboard` branch.
