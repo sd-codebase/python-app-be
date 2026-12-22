@@ -3,6 +3,7 @@ from uuid import uuid4
 from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Depends, Query, Request, status
 
+from app.utils.time_check import clamp_time_taken
 from app.utils.grading import score_question, STATUS_CORRECT, STATUS_PARTIAL, STATUS_WRONG
 from app.database import get_database
 from app.models.response import APIResponse
@@ -164,6 +165,10 @@ async def submit_test(
         db, score, max_score, test_type, reference_id
     )
 
+    # The server does not trust the reported time: it cannot exceed the test's limit (plus a minute of slack).
+    # A larger claim is cut to the limit and the attempt is marked time_suspect for the admin.
+    time_taken, time_suspect = clamp_time_taken(request.time_taken_seconds, int(test.get("time_limit_minutes") or 0) * 60)
+
     # Create attempt record
     attempt_id = str(uuid4())
     now = datetime.utcnow()
@@ -191,7 +196,8 @@ async def submit_test(
         "score": score,
         "max_score": max_score,
         "percentage": round(percentage, 2),
-        "time_taken_seconds": request.time_taken_seconds,
+        "time_taken_seconds": time_taken,
+        **({"time_taken_reported": request.time_taken_seconds, "time_suspect": True} if time_suspect else {}),
         "started_at": now,  # Using submission time as started time
         "submitted_at": now,
         "rank_prediction": rank_prediction,
@@ -224,7 +230,7 @@ async def submit_test(
             "max_score": max_score,
             "percentage": round(percentage, 2),
             "negative_marking_applied": negative_marks > 0,
-            "time_taken_seconds": request.time_taken_seconds,
+            "time_taken_seconds": time_taken,
             "results": [QuestionResult(**r).model_dump() for r in shown],
             "submitted_at": now,
             "rank_prediction": rank_prediction,
