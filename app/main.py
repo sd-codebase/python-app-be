@@ -40,6 +40,7 @@ from app.routes import (
     admin_support_router,
 )
 from app.routes.study_materials import router as study_materials_router
+from app.routes.feature_flags import router as feature_flags_router, admin_router as admin_feature_flags_router
 
 
 @asynccontextmanager
@@ -109,6 +110,9 @@ app.include_router(dpp_router, prefix="/api")
 app.include_router(share_router, prefix="/api")
 # Feature flags read by the apps
 app.include_router(features_router, prefix="/api")
+# Per-version / per-user feature flags (apps read /features/me; admin edits)
+app.include_router(feature_flags_router, prefix="/api")
+app.include_router(admin_feature_flags_router, prefix="/api")
 # Exam Configurations (admin manages exam data for rank prediction)
 app.include_router(exam_configs_router, prefix="/api")
 app.include_router(global_notifications_router, prefix="/api")

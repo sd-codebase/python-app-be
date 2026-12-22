@@ -1,7 +1,8 @@
 import re
 from datetime import datetime, timedelta
 from uuid import uuid4
-from fastapi import APIRouter, HTTPException, Depends, status, Request
+from typing import Optional
+from fastapi import APIRouter, HTTPException, Depends, status, Request, Query
 from fastapi.security import HTTPAuthorizationCredentials
 
 from app.database import get_database
@@ -399,8 +400,13 @@ async def update_name(
 
 
 @router.get("/me", response_model=APIResponse[UserResponse])
-async def get_me(current_user: dict = Depends(get_current_active_user)):
-    """Get current user profile."""
+async def get_me(
+    version: Optional[str] = Query(None, max_length=20),
+    platform: Optional[str] = Query(None, max_length=10),
+    current_user: dict = Depends(get_current_active_user),
+):
+    """Get current user profile. `version` and `platform` are optional (new apps send them so settings can target them)."""
+    from app.routes.feature_flags import effective_flag, get_setting
     db = get_database()
 
     # Get examYear from app_metadata collection
@@ -408,6 +414,10 @@ async def get_me(current_user: dict = Depends(get_current_active_user)):
     exam_year = app_metadata.get("examYear") if app_metadata else None
     ads_disabled = app_metadata.get("ads_disabled", False) if app_metadata else False
     ads_cooling_period_minutes = app_metadata.get("ads_cooling_period_minutes", 10) if app_metadata else 10
+    # Settings (feature_flags collection) win over the old app_metadata values when they exist
+    ads_disabled = await effective_flag(db, "ads_disabled", ads_disabled, current_user, version, platform)
+    ads_cooling_period_minutes = await get_setting(db, "ads_cooling_period_minutes", ads_cooling_period_minutes, current_user, version, platform)
+    exam_year = await get_setting(db, "exam_year", exam_year, current_user, version, platform)
 
     # Get course name from courses collection
     course = await db.courses.find_one({})

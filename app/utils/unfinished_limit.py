@@ -25,9 +25,11 @@ async def unfinished_count(db, user_id: str) -> int:
 
 
 async def ensure_can_start_new(db, user_id: str) -> None:
-    """Raise 400 when the user already has MAX_UNFINISHED unfinished tests or papers."""
-    if await unfinished_count(db, user_id) >= MAX_UNFINISHED:
+    """Raise 400 when the user already has the maximum unfinished tests or papers (setting `max_unfinished_tests`, default 5)."""
+    from app.routes.feature_flags import get_setting
+    limit = await get_setting(db, "max_unfinished_tests", MAX_UNFINISHED, {"id": user_id})
+    if await unfinished_count(db, user_id) >= limit:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"You have {MAX_UNFINISHED} or more unfinished tests or papers. Please complete or delete one before starting a new one.",
+            detail=f"You have {limit} or more unfinished tests or papers. Please complete or delete one before starting a new one.",
         )

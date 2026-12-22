@@ -22,7 +22,10 @@ _DEFAULT = {"enabled": True, "version": 1, "content": None}
 
 async def _load(db) -> dict:
     doc = await db.offer_banner.find_one({"_id": _ID}, {"_id": 0})
-    return {**_DEFAULT, **(doc or {})}
+    state = {**_DEFAULT, **(doc or {})}
+    from app.routes.feature_flags import effective_flag  # setting `offer_banner_enabled` wins when it exists
+    state["enabled"] = await effective_flag(db, "offer_banner_enabled", state["enabled"])
+    return state
 
 
 @router.get("/offer-banner", response_model=APIResponse[OfferBannerState])
