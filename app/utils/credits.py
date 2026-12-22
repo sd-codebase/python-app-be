@@ -43,6 +43,9 @@ async def _ensure_indexes(db) -> None:
     await db.credit_wallets.create_index("user_id", unique=True)
     await db.credit_ledger.create_index("idem_key", unique=True, sparse=True)
     await db.credit_ledger.create_index([("user_id", 1), ("at", -1)])
+    await db.credit_ledger.create_index([("ref.device", 1), ("type", 1), ("at", -1)], sparse=True)
+    await db.ad_ssv.create_index("transaction_id", unique=True)
+    await db.ad_ssv.create_index([("user_id", 1), ("custom_data", 1)])
     _indexed = True
 
 

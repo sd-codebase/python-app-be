@@ -103,13 +103,14 @@ async def my_credits(request: Request, current_user: dict = Depends(get_current_
 
 class AdReward(BaseModel):
     nonce: str = Field(..., min_length=8, max_length=80)
+    device_id: Optional[str] = Field(None, max_length=80)  # newer apps: lets the server cap rewards per device across accounts
 
 
 @router.post("/ad-reward", response_model=APIResponse[Dict[str, Any]])
 @limiter.limit("12/minute")
 async def ad_reward(request: Request, data: AdReward, current_user: dict = Depends(get_current_active_user)):
     """Credit for a watched rewarded ad. One credit grant per nonce; a daily cap (setting) applies.
-    NOTE: the app reports the ad, the server cannot see it yet (AdMob server-side verification is a later step)."""
+    With the `ad_reward_ssv` flag on, the reward waits for AdMob's signed server callback (`/credits/ad-ssv`)."""
     db = get_database()
     if not await credits_on(db, current_user, request):
         raise HTTPException(status_code=404, detail="Not available")
@@ -122,7 +123,19 @@ async def ad_reward(request: Request, data: AdReward, current_user: dict = Depen
         raise HTTPException(status_code=429, detail={"code": "ad_cap_reached", "message": "Daily limit for watching ads reached"})
     if s["ad_reward"] <= 0:
         raise HTTPException(status_code=404, detail="Not available")
-    balance = await cr.grant(db, current_user["id"], s["ad_reward"], "ad_reward", {}, key, "Watched an ad", free_grant=s["free_grant"])
+    v, p = _target(request)
+    # One device cannot farm rewards through many accounts: the daily cap also counts per device (setting credit_ad_device_daily_cap,
+    # 0 = same as the per-user cap).
+    if data.device_id and not already:
+        device_cap = int(await get_setting(db, "credit_ad_device_daily_cap", 0, current_user, v, p) or 0) or s["ad_cap"]
+        if device_cap > 0 and await db.credit_ledger.count_documents({"type": "ad_reward", "ref.device": data.device_id, "at": {"$gte": since}}) >= device_cap:
+            raise HTTPException(status_code=429, detail={"code": "ad_cap_reached", "message": "Daily limit for watching ads reached"})
+    # AdMob server-side verification (flag ad_reward_ssv): the reward is paid only after Google's signed callback arrived for this nonce.
+    if not already and await flag_on(db, "ad_reward_ssv", current_user, v, p):
+        seen = await db.ad_ssv.find_one({"user_id": current_user["id"], "custom_data": data.nonce}, {"_id": 1})
+        if not seen:
+            raise HTTPException(status_code=409, detail={"code": "ad_pending", "message": "Ad not confirmed yet"})
+    balance = await cr.grant(db, current_user["id"], s["ad_reward"], "ad_reward", {"device": data.device_id} if data.device_id else {}, key, "Watched an ad", free_grant=s["free_grant"])
     return APIResponse(message="OK", data={"balance": balance, "reward": s["ad_reward"]})
 
 
@@ -159,3 +172,24 @@ async def charge_review(request: Request, data: ReviewCharge, current_user: dict
     except cr.InsufficientCredits as e:
         raise insufficient(e)
     return APIResponse(message="OK", data={"enabled": True, "charged": cost if first else 0, "balance": balance})
+
+
+@router.get("/ad-ssv", include_in_schema=False)
+@limiter.limit("120/minute")
+async def ad_ssv_callback(request: Request):
+    """Called by Google (AdMob server-side verification) after a user earns a rewarded-ad reward. Public, but only a
+    correctly signed query is accepted. Stores one row per transaction; the app's /ad-reward then pays out."""
+    from app.utils.admob_ssv import verify_callback
+    raw = request.url.query
+    params = await verify_callback(raw)
+    if not params:
+        return JSONResponse(status_code=400, content={"ok": False})
+    db = get_database()
+    tx = params.get("transaction_id")
+    if tx:
+        await db.ad_ssv.update_one(
+            {"transaction_id": tx},
+            {"$setOnInsert": {"transaction_id": tx, "user_id": params.get("user_id"), "custom_data": params.get("custom_data"),
+                              "ad_unit": params.get("ad_unit"), "at": datetime.utcnow()}},
+            upsert=True)
+    return JSONResponse(status_code=200, content={"ok": True})
