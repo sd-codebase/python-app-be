@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     demo_whatsapp_number: str = ""
     demo_otp: str = ""
 
+    # Serve chapter/subject/full-mock tests from the pre-built pool (collection test_pool).
+    # Set TEST_POOL_ENABLED=false in .env and restart to go back to on-the-spot selection, no code deploy needed.
+    test_pool_enabled: bool = True
+
     # Test Settings
     test_num_questions: int = 30
     test_negative_marking: bool = True
