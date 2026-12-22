@@ -94,6 +94,7 @@ async def submit_test(
 
     # Create user answers map
     user_answers_map = {a.question_id: a.user_answer for a in request.answers}
+    time_map = {a.question_id: a.time_spent_seconds for a in request.answers if a.time_spent_seconds is not None}
 
     # Calculate results with per-question scoring
     results = []
@@ -143,6 +144,7 @@ async def submit_test(
             "marks_awarded": awarded,
             "status": q_status,
             "type": q_type,
+            **({"time_spent_seconds": time_map[question_id]} if question_id in time_map else {}),
         })
 
     total = test["total_questions"]
