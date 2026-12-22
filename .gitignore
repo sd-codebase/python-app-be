@@ -97,3 +97,6 @@ celerybeat.pid
 
 Hostinger VPS.txt
 Hostinger-new-VPS-mock-test.txt
+# Admin dashboard
+.admin-snapshots/
+.env.admin.local
