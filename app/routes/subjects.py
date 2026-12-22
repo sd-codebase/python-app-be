@@ -1,7 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
-
-from app.dependencies import get_current_active_user
+from fastapi import APIRouter, HTTPException, Query
 
 from app.database import get_database
 from app.models.subject import Subject
@@ -10,7 +8,7 @@ from app.models.response import APIResponse
 router = APIRouter(prefix="/subjects", tags=["subjects"])
 
 
-@router.get("/", dependencies=[Depends(get_current_active_user)], response_model=APIResponse[List[Subject]])
+@router.get("/", response_model=APIResponse[List[Subject]])
 async def get_subjects(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
@@ -29,7 +27,7 @@ async def get_subjects(
     return {"data": subjects, "message": "Subjects retrieved successfully"}
 
 
-@router.get("/{subject_id}", dependencies=[Depends(get_current_active_user)], response_model=APIResponse[Subject])
+@router.get("/{subject_id}", response_model=APIResponse[Subject])
 async def get_subject(subject_id: str):
     db = get_database()
     subject = await db.subjects.find_one({"id": subject_id})

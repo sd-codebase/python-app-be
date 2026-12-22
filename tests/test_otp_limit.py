@@ -1,4 +1,4 @@
-"""Wrong-OTP limit and login on the syllabus APIs, in-memory Mongo.  Run:  python -m tests.test_otp_limit"""
+"""Wrong-OTP limit and the syllabus APIs, in-memory Mongo.  Run:  python -m tests.test_otp_limit"""
 import asyncio
 import sys
 
@@ -79,16 +79,9 @@ async def run():
         r = await verify(otp)
         check(r.status_code == 429 or r.status_code == 400, "the right OTP is refused after a flood of guesses")
 
-        # syllabus APIs
-        for path in ("/api/courses/", "/api/courses/x", "/api/subjects/", "/api/subjects/x", "/api/chapters/", "/api/chapters/x", "/api/topics/"):
-            check((await c.get(path)).status_code in (401, 403), f"{path} needs a login")
-        r = await c.get("/api/topics/x")
-        check(r.status_code == 404, "single topic is still open (404 = not found, not 'log in')")
-        await db.users.insert_one({"id": "u1", "is_active": True, "is_verified": True, "role": "user"})
-        token = create_access_token("u1", "user")
-        h = {"Authorization": f"Bearer {token}"}
+        # syllabus APIs stay open: the app asks for them right after sign-in, before it has stored its token
         for path in ("/api/courses/", "/api/subjects/", "/api/chapters/", "/api/topics/"):
-            check((await c.get(path, headers=h)).status_code == 200, f"{path} works with a login")
+            check((await c.get(path)).status_code == 200, f"{path} answers without a login")
         check((await c.post("/api/auth/anonymous")).status_code in (404, 405), "guest login is gone")
 
 

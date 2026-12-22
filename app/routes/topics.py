@@ -1,7 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
-
-from app.dependencies import get_current_active_user
+from fastapi import APIRouter, HTTPException, Query
 
 from app.database import get_database
 from app.models.topic import Topic
@@ -10,7 +8,7 @@ from app.models.response import APIResponse
 router = APIRouter(prefix="/topics", tags=["topics"])
 
 
-@router.get("/", dependencies=[Depends(get_current_active_user)], response_model=APIResponse[List[Topic]])
+@router.get("/", response_model=APIResponse[List[Topic]])
 async def get_topics(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
