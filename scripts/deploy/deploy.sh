@@ -2,6 +2,7 @@
 # Deploy Develop to the backends with checks and automatic rollback. Run from the Mac, from the be repo.
 #   scripts/deploy/deploy.sh plan                  route gate + what would change on each server (changes nothing)
 #   scripts/deploy/deploy.sh check [app ...]       app-style check of the servers as they are now (changes nothing)
+#   scripts/deploy/deploy.sh prepare <app> ...     save a server's hand edits under /root/hand-edits-<date>/ and clean them (a deploy refuses a server that has any)
 #   scripts/deploy/deploy.sh deploy <app> [app...] deploy one at a time; stops and rolls back at the first failure
 # Watch time after each server: WATCH=120 (seconds, 0 = skip the traffic watch).
 set -u
@@ -28,12 +29,17 @@ selected() { for a in $APPS; do n=${a%%:*}; if [ -z "$want" ] || [[ " $want " ==
 case $mode in
   plan)
     gate; rc=$?
-    echo "== servers"; ssh -o BatchMode=yes $HOST 'for d in /var/www/apps/*-backend /var/www/apps/python-app-be; do [ -d $d/.git ] && { cd $d; git fetch -q origin; echo "$(basename $d): at $(git rev-parse --short HEAD), behind Develop by $(git rev-list --count HEAD..origin/Develop), local edits to tracked files: $(git status --porcelain --untracked-files=no | wc -l)"; }; done'
+    echo "== servers"; ssh -o BatchMode=yes $HOST 'for d in /var/www/apps/*-backend /var/www/apps/python-app-be; do [ -d $d/.git ] && { cd $d; git fetch -q origin; echo "$(basename $d): at $(git rev-parse --short HEAD), behind Develop by $(git rev-list --count HEAD..origin/Develop), local edits to tracked files: $(git status --porcelain --untracked-files=no | wc -l) changed tracked files, $(git ls-files --others --exclude-standard -- app | grep -vc __pycache__) extra files in app/"; }; done'
     exit $rc ;;
   check)
     ship_kit; fail=0
     for a in $(selected); do IFS=: read name dir port <<<"$a"; echo "== $name"; ssh -o BatchMode=yes $HOST "bash /tmp/deploy-gate/remote_deploy.sh $name $dir $port 0 --check-only" || fail=1; done
     ssh -o BatchMode=yes $HOST 'rm -rf /tmp/deploy-gate'; exit $fail ;;
+  prepare)
+    [ -z "$want" ] && { echo "name the app(s) to prepare, e.g.: deploy.sh prepare scholarship4-backend"; exit 2; }
+    ship_kit
+    for a in $(selected); do IFS=: read name dir port <<<"$a"; ssh -o BatchMode=yes $HOST "bash /tmp/deploy-gate/remote_deploy.sh $name $dir $port 0 --prepare" || { ssh -o BatchMode=yes $HOST 'rm -rf /tmp/deploy-gate'; exit 1; }; done
+    ssh -o BatchMode=yes $HOST 'rm -rf /tmp/deploy-gate' ;;
   deploy)
     [ -z "$want" ] && { echo "name the app(s) to deploy, e.g.: deploy.sh deploy neet-backend"; exit 2; }
     gate || { echo "Route gate failed: not deploying."; exit 1; }
@@ -44,5 +50,5 @@ case $mode in
       ssh -o BatchMode=yes $HOST "bash /tmp/deploy-gate/remote_deploy.sh $name $dir $port ${WATCH:-120}" || { echo "STOPPED at $name; later servers untouched."; ssh -o BatchMode=yes $HOST 'rm -rf /tmp/deploy-gate'; exit 1; }
     done
     ssh -o BatchMode=yes $HOST 'rm -rf /tmp/deploy-gate'; echo "all done" ;;
-  *) echo "usage: deploy.sh plan | check [app...] | deploy <app>..."; exit 2 ;;
+  *) echo "usage: deploy.sh plan | check [app...] | prepare <app>... | deploy <app>..."; exit 2 ;;
 esac
