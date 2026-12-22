@@ -63,7 +63,10 @@ async def _numbers(db, attempts: list):
         return {d["id"]: d.get("name", "") async for d in db[collection].find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1})}
 
     names = {"topic": await names_of("topics", "topic_id"), "subject": await names_of("subjects", "subject_id"), "chapter": await names_of("chapters", "chapter_id")}
-    return perf.compute(attempts, meta, names), perf.web_extras(attempts, meta, names)
+    total_chapters = await db.chapters.count_documents({})
+    extras = perf.web_extras(attempts, meta, names)
+    extras["full"] = perf.full_dashboard(attempts, meta, names, total_chapters)
+    return perf.compute(attempts, meta, names), extras
 
 
 async def _attempts(db, user_id: str) -> list:
