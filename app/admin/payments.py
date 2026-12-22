@@ -182,3 +182,29 @@ async def set_flag(app: str, body: FlagBody, request: Request, session: dict = D
     await edit_db(app).feature_flags.update_one({"key": body.key}, {"$set": {"enabled": body.enabled, "updated_at": datetime.utcnow()}, "$setOnInsert": {"key": body.key}}, upsert=True)
     await audit("payment_flag_changed", session["admin_id"], request, app=app, key=body.key, enabled=body.enabled)
     return {"data": {"key": body.key, "enabled": body.enabled}}
+
+
+GATEWAYS = ("phonepe", "razorpay")
+
+
+@router.get("/gateways")
+async def gateways(app: str):
+    """Which web payment gateways are switched on (setting `web_gateways`). Both are on when nothing is saved."""
+    doc = await app_db(app).feature_flags.find_one({"key": "web_gateways"}, {"_id": 0, "value": 1})
+    value = (doc or {}).get("value")
+    return {"data": {g: (bool(value.get(g, True)) if isinstance(value, dict) else True) for g in GATEWAYS}}
+
+
+class GatewaysBody(BaseModel):
+    phonepe: bool
+    razorpay: bool
+
+
+@router.put("/gateways")
+async def save_gateways(app: str, body: GatewaysBody, request: Request, session: dict = Depends(require_admin_session)):
+    """Switch each web gateway on or off. With both on the student picks; with one on the app uses it; with none on, web buying is unavailable."""
+    value = {"phonepe": body.phonepe, "razorpay": body.razorpay}
+    await edit_db(app).feature_flags.update_one(
+        {"key": "web_gateways"}, {"$set": {"key": "web_gateways", "type": "json", "value": value, "updated_at": datetime.utcnow()}, "$setOnInsert": {"enabled": True}}, upsert=True)
+    await audit("web_gateways_saved", session["admin_id"], request, app=app, **value)
+    return {"data": value}

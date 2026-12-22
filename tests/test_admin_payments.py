@@ -68,3 +68,28 @@ def test_admin_adjust_writes_a_ledger_row_with_the_admin_and_reason(monkeypatch)
     with pytest.raises(HTTPException):  # above the cap
         asyncio.run(P.adjust("neet", "u1", P.Adjust(amount=6000, reason="Too much"), None, s))
     assert len(audits) == 1  # the admin audit holds the change too
+
+
+def test_gateway_switches_are_saved_and_audited(monkeypatch):
+    saved, audits = {}, []
+
+    class FF:
+        async def update_one(self, q, upd, upsert=False):
+            saved.update(upd["$set"])
+
+        async def find_one(self, q, proj=None):
+            return {"value": saved["value"]} if saved else None
+
+    class D:
+        feature_flags = FF()
+
+    async def audit(*a, **k):
+        audits.append(k)
+
+    monkeypatch.setattr(P, "edit_db", lambda app: D())
+    monkeypatch.setattr(P, "app_db", lambda app: D())
+    monkeypatch.setattr(P, "audit", audit)
+    assert asyncio.run(P.gateways("neet"))["data"] == {"phonepe": True, "razorpay": True}  # nothing saved: both on
+    asyncio.run(P.save_gateways("neet", P.GatewaysBody(phonepe=True, razorpay=False), None, {"admin_id": "a1"}))
+    assert saved["value"] == {"phonepe": True, "razorpay": False} and audits[0]["razorpay"] is False
+    assert asyncio.run(P.gateways("neet"))["data"] == {"phonepe": True, "razorpay": False}
