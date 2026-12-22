@@ -239,7 +239,8 @@ async def start_practice(request: Request, body: PracticeBody, current_user: dic
         "total_questions": len(rows), "questions": rows, "generation_status": "completed", "error_message": None,
         "score": None, "is_submitted": False, "submitted_at": None, "created_at": now, "generated_at": now,
     })
-    return APIResponse(message="OK", data={"test_id": test_id, "name": f"{title} - {ref_name}", "questions": len(rows)})
+    limit = max(minutes, 2 * len(rows)) if body.kind == "retry" else minutes
+    return APIResponse(message="OK", data={"test_id": test_id, "name": f"{title} - {ref_name}", "questions": len(rows), "time_limit_minutes": limit})
 
 
 async def _fill_missing_ranks(db, attempts: list) -> None:
@@ -339,3 +340,20 @@ async def exchange_web_link(request: Request, body: ExchangeBody):
         raise HTTPException(status_code=401, detail="This link is not valid.")
     # Same kind of session the OTP login gives; it is for this course's web app only because the token was exchanged here.
     return APIResponse(message="OK", data={"access_token": create_access_token(user["id"], user["role"])})
+
+
+@router.get("/attempts/{attempt_id}/lost", response_model=APIResponse[Dict[str, Any]])
+@limiter.limit("30/minute")
+async def attempt_lost_marks(request: Request, attempt_id: str, current_user: dict = Depends(get_current_active_user)):
+    """Result screen: the 3 chapters where this attempt lost the most marks. Meta only, no question text."""
+    db = get_database()
+    if not await flag_on(db, "performance_dashboard", current_user, request.headers.get("x-app-version"), (request.headers.get("x-app-platform") or "").lower() or None):
+        raise HTTPException(status_code=403, detail="Not available yet.")
+    a = await db.test_attempts.find_one({"id": attempt_id, "user_id": current_user["id"]}, {"_id": 0})
+    if not a:
+        raise HTTPException(status_code=404, detail="Attempt not found")
+    meta, names = await load_meta_names(db, [a])
+    rows = [r for r in perf_v2.chapter_rows([a], meta, names, await chapter_tiers(db)) if r["marks_lost"] > 0]
+    rows.sort(key=lambda r: -r["marks_lost"])
+    top = [{k: r[k] for k in ("chapter_id", "name", "subject", "answered", "skipped", "accuracy", "marks_lost")} for r in rows[:3]]
+    return APIResponse(message="OK", data={"chapters": top})
