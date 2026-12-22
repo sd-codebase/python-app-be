@@ -1,7 +1,10 @@
 """Admin dashboard API for the performance dashboard's AI insights (`/admin/performance-ai`).
-Lives on the admin-ui-api branch only. Users never trigger Gemini: the admin generates insights here and the app just shows them
-(app side: GET /performance/me -> `ai`)."""
-import asyncio
+Lives on the admin-ui-api branch only. Users never trigger Gemini. The flow is:
+  1. the admin sees students with at least N REALISTIC full mocks (utils/realistic_mocks.py)
+  2. Generate -> a DRAFT is stored (nothing visible to the student)
+  3. the admin previews the student's dashboard with the draft
+  4. Publish -> the student sees it (app side: GET /performance/me -> `ai`, from `published`); Unpublish hides it again."""
+from collections import defaultdict
 from datetime import datetime
 from typing import Any, Dict, Optional
 
@@ -11,13 +14,13 @@ from pydantic import BaseModel, Field
 from app.database import get_database
 from app.dependencies import require_admin
 from app.models.response import APIResponse
-from app.routes.performance import MAX_ATTEMPTS, dashboard_numbers
 from app.routes.feature_flags import get_setting
+from app.routes.performance import MAX_ATTEMPTS, dashboard_numbers
 from app.utils import performance as perf
 from app.utils.gemini_insights import GeminiError, anonymous_summary, generate
+from app.utils.realistic_mocks import is_realistic_mock, mock_pipeline
 
 admin_router = APIRouter(prefix="/admin/performance-ai", tags=["admin-performance-ai"])
-
 
 DEFAULT_MODEL = "gemini-2.5-flash"
 
@@ -28,11 +31,19 @@ async def _secret(db) -> Dict[str, str]:
     return {"api_key": doc.get("api_key", ""), "model": doc.get("model") or DEFAULT_MODEL}
 
 
-async def _require_flag(db) -> None:
-    """The performance_ai setting must be ON (globally) before the admin can call Gemini."""
+async def _flag_on(db) -> bool:
     f = await db.feature_flags.find_one({"key": "performance_ai"}, {"_id": 0, "enabled": 1})
-    if not (f and f.get("enabled")):
-        raise HTTPException(status_code=403, detail="Turn on the performance_ai setting first (App settings), then generate.")
+    return bool(f and f.get("enabled"))
+
+
+async def _require_flag(db) -> None:
+    """The performance_ai setting must be ON (globally) before the admin can call Gemini or publish."""
+    if not await _flag_on(db):
+        raise HTTPException(status_code=403, detail="Turn on the performance_ai setting first (App settings).")
+
+
+async def _needed(db) -> int:
+    return int(await get_setting(db, "performance_unlock_mocks", perf.NEEDED_MOCKS_DEFAULT, {"id": "admin"}, None, None))
 
 
 class ConfigBody(BaseModel):
@@ -44,59 +55,73 @@ class GenerateBody(BaseModel):
     language: str = Field("English", max_length=30)
 
 
-class BatchBody(GenerateBody):
-    limit: int = Field(5, ge=1, le=20)
-    only_missing: bool = True
+async def _realistic_counts(db, user_ids: Optional[list] = None) -> Dict[str, int]:
+    rows = await db.test_attempts.aggregate(mock_pipeline(user_ids)).to_list(length=4000)
+    counts: Dict[str, int] = defaultdict(int)
+    for r in rows:
+        if is_realistic_mock(r):
+            counts[r["user_id"]] += 1
+    return counts
 
 
-async def _make(db, user_id: str, language: str) -> Dict[str, Any]:
-    """Generate and store insights for one user. Raises HTTPException with a readable reason."""
+async def _make_draft(db, user_id: str, language: str) -> Dict[str, Any]:
     await _require_flag(db)
     sec = await _secret(db)
+    needed = await _needed(db)
+    real = (await _realistic_counts(db, [user_id])).get(user_id, 0)
+    if real < needed:
+        raise HTTPException(status_code=409, detail=f"Only {real} realistic full mocks ({needed} needed)")
     attempts = [a async for a in db.test_attempts.find({"user_id": user_id}, {"_id": 0}).sort("submitted_at", -1).limit(MAX_ATTEMPTS)]
-    needed = int(await get_setting(db, "performance_unlock_mocks", perf.NEEDED_MOCKS_DEFAULT, {"id": user_id}, None, None))
-    progress = perf.mock_progress(attempts, needed)
-    if not progress["unlocked"]:
-        raise HTTPException(status_code=409, detail=f"Dashboard not unlocked yet ({progress['done']}/{progress['needed']} full mocks)")
     numbers, extras = await dashboard_numbers(db, attempts, with_extras=True)
     try:
         course = ((await db.courses.find_one({}, {"_id": 0, "name": 1})) or {}).get("name", "")
         out = await generate(anonymous_summary(numbers, extras, course), language, sec["api_key"], sec["model"])
     except GeminiError as e:
         raise HTTPException(status_code=502, detail=str(e))
-    doc = {"user_id": user_id, **out, "language": language, "model": sec["model"], "based_on_tests": numbers["overall"]["tests"], "generated_at": datetime.utcnow().isoformat() + "Z"}
-    await db.performance_ai.replace_one({"user_id": user_id}, doc, upsert=True)
-    return doc
+    draft = {**out, "language": language, "model": sec["model"], "based_on_tests": numbers["overall"]["tests"], "generated_at": datetime.utcnow().isoformat() + "Z"}
+    await db.performance_ai.update_one({"user_id": user_id}, {"$set": {"user_id": user_id, "draft": draft}}, upsert=True)
+    return draft
+
+
+def _status(doc: Optional[dict]) -> str:
+    if not doc:
+        return "none"
+    if doc.get("published") and doc.get("draft") and doc["draft"].get("generated_at") != doc["published"].get("generated_at"):
+        return "draft_newer"
+    if doc.get("published"):
+        return "published"
+    return "draft" if doc.get("draft") else "none"
 
 
 @admin_router.get("", response_model=APIResponse[Dict[str, Any]])
-async def overview(limit: int = 100, admin: dict = Depends(require_admin)):
-    """Users with at least one full mock, newest first, with whether they already have AI insights."""
+async def overview(admin: dict = Depends(require_admin)):
+    """Students with at least N realistic full mocks, newest first, with the state of their AI insights."""
     db = get_database()
-    rows = await db.test_attempts.aggregate([
-        {"$match": {"test_type": "course"}},
-        {"$group": {"_id": "$user_id", "mocks": {"$sum": 1}, "last": {"$max": "$submitted_at"}}},
-        {"$sort": {"last": -1}},
-        {"$limit": max(1, min(limit, 300))},
-    ]).to_list(length=300)
-    ids = [r["_id"] for r in rows]
-    users = {u["id"]: u async for u in db.users.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "full_name": 1, "whatsapp_number": 1})}
-    ai = {d["user_id"]: d async for d in db.performance_ai.find({"user_id": {"$in": ids}}, {"_id": 0, "user_id": 1, "generated_at": 1, "based_on_tests": 1})}
-    out = [
-        {"user_id": i, "name": users.get(i, {}).get("full_name"), "whatsapp": users.get(i, {}).get("whatsapp_number"), "mocks": r["mocks"],
-         "ai": bool(ai.get(i)), "generated_at": ai.get(i, {}).get("generated_at")}
-        for r in rows for i in [r["_id"]]
+    needed = await _needed(db)
+    counts = await _realistic_counts(db)
+    eligible = [u for u, c in counts.items() if c >= needed]
+    latest = {r["_id"]: r["last"] async for r in db.test_attempts.aggregate([
+        {"$match": {"user_id": {"$in": eligible}, "test_type": "course"}}, {"$group": {"_id": "$user_id", "last": {"$max": "$submitted_at"}}}])}
+    eligible.sort(key=lambda u: latest.get(u) or datetime.min, reverse=True)
+    eligible = eligible[:200]
+    users = {u["id"]: u async for u in db.users.find({"id": {"$in": eligible}}, {"_id": 0, "id": 1, "full_name": 1, "whatsapp_number": 1})}
+    docs = {d["user_id"]: d async for d in db.performance_ai.find({"user_id": {"$in": eligible}}, {"_id": 0})}
+    rows = [
+        {"user_id": u, "name": users.get(u, {}).get("full_name"), "whatsapp": users.get(u, {}).get("whatsapp_number"), "realistic_mocks": counts[u],
+         "status": _status(docs.get(u)), "generated_at": (docs.get(u, {}).get("draft") or {}).get("generated_at"),
+         "published_at": (docs.get(u, {}).get("published") or {}).get("published_at")}
+        for u in eligible
     ]
     sec = await _secret(db)
-    flag = await db.feature_flags.find_one({"key": "performance_ai"}, {"_id": 0, "enabled": 1})
-    return APIResponse(message="OK", data={"key_set": bool(sec["api_key"]), "model": sec["model"], "flag_on": bool(flag and flag.get("enabled")), "users": out, "with_ai": await db.performance_ai.count_documents({})})
+    return APIResponse(message="OK", data={"key_set": bool(sec["api_key"]), "model": sec["model"], "flag_on": await _flag_on(db), "needed": needed,
+                                           "published": await db.performance_ai.count_documents({"published": {"$exists": True}}), "users": rows})
 
 
 @admin_router.put("/config", response_model=APIResponse[Dict[str, Any]])
 async def save_config(body: ConfigBody, admin: dict = Depends(require_admin)):
     """Save the Gemini key and/or model in the database. The key is write-only: no endpoint ever returns it."""
     db = get_database()
-    upd = {}
+    upd: Dict[str, Any] = {}
     if body.api_key is not None and body.api_key.strip():
         upd["api_key"] = body.api_key.strip()
     if body.model is not None and body.model.strip():
@@ -115,41 +140,41 @@ async def delete_key(admin: dict = Depends(require_admin)):
     return APIResponse(message="Removed", data={"key_set": False})
 
 
-@admin_router.get("/{user_id}", response_model=APIResponse[Optional[Dict[str, Any]]])
-async def get_one(user_id: str, admin: dict = Depends(require_admin)):
-    return APIResponse(message="OK", data=await get_database().performance_ai.find_one({"user_id": user_id}, {"_id": 0}))
-
-
-@admin_router.post("/batch", response_model=APIResponse[Dict[str, Any]])
-async def batch(body: BatchBody, admin: dict = Depends(require_admin)):
-    """Generate for up to `limit` users one by one (small pause between calls, free-tier friendly). Stops on a Gemini limit."""
+@admin_router.get("/{user_id}/preview", response_model=APIResponse[Dict[str, Any]])
+async def preview(user_id: str, admin: dict = Depends(require_admin)):
+    """What the student's web dashboard will show, with the DRAFT AI insights, so the admin can check it before publishing."""
     db = get_database()
-    await _require_flag(db)
-    have = {d["user_id"] async for d in db.performance_ai.find({}, {"_id": 0, "user_id": 1})} if body.only_missing else set()
-    cands = await db.test_attempts.aggregate([
-        {"$match": {"test_type": "course"}}, {"$group": {"_id": "$user_id", "last": {"$max": "$submitted_at"}}}, {"$sort": {"last": -1}}, {"$limit": 300},
-    ]).to_list(length=300)
-    done, skipped, failed = [], [], []
-    for c in cands:
-        uid = c["_id"]
-        if uid in have:
-            continue
-        if len(done) >= body.limit:
-            break
-        try:
-            await _make(db, uid, body.language)
-            done.append(uid)
-        except HTTPException as e:
-            (skipped if e.status_code == 409 else failed).append({"user_id": uid, "reason": e.detail})
-            if e.status_code == 502 and "limit" in str(e.detail).lower():
-                break
-        await asyncio.sleep(4)
-    return APIResponse(message="OK", data={"generated": len(done), "skipped_not_unlocked": len(skipped), "failed": failed})
+    attempts = [a async for a in db.test_attempts.find({"user_id": user_id}, {"_id": 0}).sort("submitted_at", -1).limit(MAX_ATTEMPTS)]
+    if not attempts:
+        raise HTTPException(status_code=404, detail="No tests for this student")
+    numbers, extras = await dashboard_numbers(db, attempts, with_extras=True)
+    doc = await db.performance_ai.find_one({"user_id": user_id}, {"_id": 0}) or {}
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "full_name": 1, "whatsapp_number": 1}) or {}
+    return APIResponse(message="OK", data={"user": user, "numbers": numbers, "web": extras, "draft": doc.get("draft"), "published": doc.get("published"), "status": _status(doc or None)})
 
 
 @admin_router.post("/{user_id}/generate", response_model=APIResponse[Dict[str, Any]])
 async def generate_one(user_id: str, body: GenerateBody, admin: dict = Depends(require_admin)):
-    return APIResponse(message="Generated", data=await _make(get_database(), user_id, body.language))
+    """Creates a DRAFT only. The student sees nothing until Publish."""
+    return APIResponse(message="Draft generated", data=await _make_draft(get_database(), user_id, body.language))
+
+
+@admin_router.post("/{user_id}/publish", response_model=APIResponse[Dict[str, Any]])
+async def publish(user_id: str, admin: dict = Depends(require_admin)):
+    db = get_database()
+    await _require_flag(db)
+    doc = await db.performance_ai.find_one({"user_id": user_id}, {"_id": 0, "draft": 1})
+    if not doc or not doc.get("draft"):
+        raise HTTPException(status_code=409, detail="Generate a draft first")
+    pub = {**doc["draft"], "published_at": datetime.utcnow().isoformat() + "Z", "published_by": admin.get("id")}
+    await db.performance_ai.update_one({"user_id": user_id}, {"$set": {"published": pub}})
+    return APIResponse(message="Published", data={"published_at": pub["published_at"]})
+
+
+@admin_router.post("/{user_id}/unpublish", response_model=APIResponse[Dict[str, Any]])
+async def unpublish(user_id: str, admin: dict = Depends(require_admin)):
+    r = await get_database().performance_ai.update_one({"user_id": user_id}, {"$unset": {"published": ""}})
+    return APIResponse(message="Unpublished", data={"changed": r.modified_count})
 
 
 @admin_router.delete("/{user_id}", response_model=APIResponse[Dict[str, Any]])
