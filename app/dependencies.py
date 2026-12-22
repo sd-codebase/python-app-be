@@ -55,3 +55,14 @@ async def get_current_active_user(current_user: dict = Depends(get_current_user)
         )
 
     return current_user
+
+
+async def require_admin(current_user: dict = Depends(get_current_active_user)):
+    """Require admin role. Only on admin-ui-api: the student backend (Develop) has no admin routes."""
+    if current_user.get("role") != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required"
+        )
+
+    return current_user
