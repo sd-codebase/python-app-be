@@ -78,6 +78,11 @@ async def connect_to_mongo():
     await db.dpp_attempts.create_index([("user_id", 1), ("date", 1), ("subject_key", 1), ("attempt_no", 1)], unique=True)
     await db.dpp_attempts.create_index([("user_id", 1), ("status", 1), ("date", 1)])
 
+    # Ready-made tests served by generation (see test_pool)
+    await db.test_pool.create_index("id", unique=True)
+    await db.test_pool.create_index([("test_type", 1), ("reference_id", 1), ("seq", 1)], unique=True)
+    await db.test_pool.create_index([("test_type", 1), ("reference_id", 1), ("status", 1)])
+
     # Global notifications
     await db.global_notifications.create_index("id", unique=True)
     await db.global_notifications.create_index("api_version")

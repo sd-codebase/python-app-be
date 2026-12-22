@@ -57,6 +57,9 @@ class TestGenerationResponse(BaseModel):
     reference_name: str
     generation_status: str
     error_message: Optional[str] = None
+    # Filled once generated; a pool test can differ from the format it was asked for
+    total_questions: Optional[int] = None
+    time_limit_minutes: Optional[int] = None
     created_at: datetime
 
 
@@ -76,6 +79,7 @@ class TestMetadataResponse(BaseModel):
     reference_id: str
     reference_name: str
     total_questions: int
+    time_limit_minutes: Optional[int] = None
     generation_status: str
     is_submitted: bool
     score: Optional[float] = None

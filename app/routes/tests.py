@@ -184,7 +184,52 @@ async def get_reference_name(test_type: str, reference_id: str) -> str:
     return doc["name"] if doc else "Unknown"
 
 
-async def generate_test_background(test_id: str, set_test: dict, reference_id: str, user_id: str):
+async def pick_pool_test(db, user_id: str, test_type: str, reference_id: str, set_test_id: str):
+    """A ready-made test from `test_pool` for this student, or None (the caller then selects questions on the spot).
+
+    Prefers pool tests the student has not had for this reference; once they have had all of them, any active one.
+    A pool test whose questions are missing or deactivated is skipped. Returns (pool_doc, {question_id: question}).
+    """
+    query = {"test_type": test_type, "reference_id": reference_id, "status": "active"}
+    used_filter = {"user_id": user_id, "reference_id": reference_id, "pool_test_id": {"$exists": True}}
+    if test_type == "course":  # one course holds several papers (e.g. MPSC): match the paper too
+        query["set_test_id"] = set_test_id
+        used_filter["set_test_id"] = set_test_id
+    used = [u for u in await db.generated_tests.distinct("pool_test_id", used_filter) if u]
+
+    for pool_filter in ({**query, "id": {"$nin": used}}, query):
+        candidates = await db.test_pool.aggregate([{"$match": pool_filter}, {"$sample": {"size": 5}}]).to_list(length=5)
+        for pool in candidates:
+            ids = [qid for sec in pool.get("sections", []) for qid in sec.get("question_ids", [])]
+            if not ids:
+                continue
+            found = {q["id"]: q async for q in db.questions.find({"id": {"$in": ids}, "is_active": {"$ne": False}})}
+            if all(qid in found and found[qid].get("answer") for qid in ids):
+                return pool, found
+    return None
+
+
+def pool_test_questions(pool: dict, found: dict) -> list:
+    """TestQuestion rows in pool order, with each section's own marks, negative marks and scoring."""
+    rows = []
+    for sec in pool.get("sections", []):
+        for qid in sec.get("question_ids", []):
+            q = found[qid]
+            rows.append(TestQuestion(
+                question_id=qid,
+                has_integer_answer=q.get("has_integer_answer", False),
+                answer=q["answer"],
+                user_answer=None,
+                marks_per_question=sec.get("marks_per_question", 4.0),
+                negative_marks=sec.get("negative_marks", 0.0),
+                type=q.get("type"),
+                scoring=sec.get("scoring"),
+            ).model_dump())
+    return rows
+
+
+
+async def generate_test_background(test_id: str, set_test: dict, reference_id: str, user_id: str, use_pool: bool = False):
     """Background task to generate test questions based on set test format."""
     db = get_database()
 
@@ -202,8 +247,24 @@ async def generate_test_background(test_id: str, set_test: dict, reference_id: s
             raise Exception(f"{test_type.capitalize()} with ID {reference_id} not found")
 
         test_questions = []
+        pool_extra: dict = {}
 
-        if test_type == "topic":
+        picked = None
+        if use_pool and test_type in ("chapter", "subject", "course"):
+            picked = await pick_pool_test(db, user_id, test_type, reference_id, set_test["id"])
+        if picked:
+            pool, found = picked
+            test_questions = pool_test_questions(pool, found)
+            pool_extra = {
+                "pool_test_id": pool["id"],
+                "set_test_id": pool.get("set_test_id") or set_test["id"],
+                "set_test_name": pool.get("set_test_name") or set_test.get("name"),
+                "time_limit_minutes": pool.get("time_limit_minutes") or set_test.get("time_limit_minutes"),
+            }
+
+        if picked:
+            pass
+        elif test_type == "topic":
             # Simple topic test
             all_questions = await get_questions_for_topic(reference_id)
             if not all_questions:
@@ -373,6 +434,7 @@ async def generate_test_background(test_id: str, set_test: dict, reference_id: s
                     "total_questions": len(test_questions),
                     "generation_status": GenerationStatus.COMPLETED.value,
                     "generated_at": datetime.utcnow(),
+                    **pool_extra,
                 }
             }
         )
@@ -426,6 +488,7 @@ async def generate_test(
 
     # Credits (only when the `credits` setting is on for this user; otherwise nothing happens). Raises 402 if too few.
     from app.routes.credits import charge_generation
+    from app.routes.feature_flags import flag_on
     await charge_generation(db, current_user, request, set_test["test_type"], test_id)
 
     # Auto-generate name based on test type
@@ -467,7 +530,8 @@ async def generate_test(
         test_id,
         set_test,
         data.reference_id,
-        current_user["id"]
+        current_user["id"],
+        await flag_on(db, "use_test_pool", current_user, request.headers.get("x-app-version"), (request.headers.get("x-app-platform") or "").lower() or None),
     )
 
     return {
@@ -517,6 +581,8 @@ async def get_test_status(
             "reference_name": test["reference_name"],
             "generation_status": test["generation_status"],
             "error_message": test.get("error_message"),
+            "total_questions": test.get("total_questions"),
+            "time_limit_minutes": test.get("time_limit_minutes"),
             "created_at": test["created_at"],
         },
         "message": f"Test generation status: {test['generation_status']}"
@@ -552,6 +618,7 @@ async def get_tests_by_reference(
                 "reference_id": t["reference_id"],
                 "reference_name": t["reference_name"],
                 "total_questions": t["total_questions"],
+                "time_limit_minutes": t.get("time_limit_minutes"),
                 "generation_status": t["generation_status"],
                 "is_submitted": t["is_submitted"],
                 "score": t.get("score"),
