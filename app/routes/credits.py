@@ -98,7 +98,8 @@ async def my_credits(request: Request, current_user: dict = Depends(get_current_
     since = datetime.now(IST).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).replace(tzinfo=None)
     ads_today = await db.credit_ledger.count_documents({"user_id": current_user["id"], "type": "ad_reward", "at": {"$gte": since}})
     return APIResponse(message="OK", data={"enabled": True, "balance": balance, "costs": s["costs"],
-                                           "ad_reward": s["ad_reward"], "ads_today": ads_today, "ads_cap": s["ad_cap"]})
+                                           "ad_reward": s["ad_reward"], "ads_today": ads_today, "ads_cap": s["ad_cap"],
+                                           "payments": await flag_on(db, "payments", current_user, *_target(request))})
 
 
 class AdReward(BaseModel):
