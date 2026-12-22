@@ -1,12 +1,11 @@
 """Google Gemini call for the performance dashboard's AI insights. Admin-triggered only (admin-ui-api branch).
+The API key and model live in the database (collection app_secrets, doc {_id: "gemini"}), set from the admin dashboard; never in env or code.
 
 Only aggregated numbers and topic names go out: no user id, name, phone number or e-mail."""
 import json
 from typing import Any, Dict, List
 
 import httpx
-
-from app.config import settings
 
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
@@ -15,13 +14,22 @@ class GeminiError(Exception):
     pass
 
 
-def anonymous_summary(d: Dict[str, Any], extras: Dict[str, Any] = None) -> Dict[str, Any]:
+def anonymous_summary(d: Dict[str, Any], extras: Dict[str, Any] = None, course: str = "") -> Dict[str, Any]:
     """The part of the computed dashboard that is sent to Gemini. Pure numbers and subject/topic names."""
     def concept(c):
         return {"concept": c.get("name"), "chapter": c.get("chapter"), "subject": c.get("subject"), "attempted": c.get("attempted"), "accuracy_percent": c.get("accuracy")}
 
     x = extras or {}
+    tests = [
+        {"type": t.get("type"), "name": t.get("name"), "date": (t.get("date") or "")[:10], "accuracy_percent": t.get("accuracy"),
+         "attempted_percent": t.get("attempt_rate"), "score_percent": t.get("percentage")}
+        for t in x.get("test_trend", [])
+    ]
     return {
+        "course": course or None,
+        "recent_tests_oldest_first": tests,
+        "chapters_weakest_first": [{"chapter": c["name"], "subject": c["subject"], "answered": c["attempted"], "accuracy_percent": c["accuracy"], "avg_seconds": c["avg_seconds"]} for c in x.get("chapters", [])[:12]],
+        "subjects_by_difficulty": [{"subject": s["name"], "skipped_percent": s["skip_rate"], "by_difficulty": s["by_difficulty"]} for s in x.get("subjects_detail", [])],
         "activity": x.get("activity"),
         "mock_summary": x.get("mock_summary"),
         "time_by_answer_duration": x.get("time_buckets"),
@@ -43,7 +51,7 @@ def build_prompt(summary: Dict[str, Any], language: str) -> str:
         "You are a friendly exam coach for an Indian competitive-exam student. Below are anonymous statistics from their practice tests.\n"
         f"Write in {language}. Keep exam terms (mock test, PYQ, negative marking) in English.\n"
         "Give: a one-sentence summary of where they stand, and 4 to 5 short, specific, actionable tips. "
-        "Name the concepts to revise (use the concept names given, do not invent any), say how to use time, and how to cut negative marks. "
+        "Use the course, the test list, time spent and difficulty to be specific. Name the concepts to revise (use the concept names given, do not invent any), say how to use time, and how to cut negative marks. "
         "Be encouraging, never harsh. Do not mention these statistics as 'JSON' or 'data'. No medical or personal advice.\n"
         'Answer ONLY as JSON: {"summary": "...", "tips": ["...", "..."]}\n\n'
         f"Statistics:\n{json.dumps(summary, ensure_ascii=False)}"
@@ -63,15 +71,15 @@ def parse_reply(body: Dict[str, Any]) -> Dict[str, Any]:
     return {"summary": summary[:400], "tips": [t[:400] for t in tips[:6]]}
 
 
-async def generate(summary: Dict[str, Any], language: str = "English") -> Dict[str, Any]:
-    if not settings.gemini_api_key:
-        raise GeminiError("GEMINI_API_KEY is not set in be/.env")
+async def generate(summary: Dict[str, Any], language: str, api_key: str, model: str) -> Dict[str, Any]:
+    if not api_key:
+        raise GeminiError("The Gemini API key is not set. Save it in the admin dashboard first.")
     payload = {
         "contents": [{"parts": [{"text": build_prompt(summary, language)}]}],
         "generationConfig": {"temperature": 0.4, "responseMimeType": "application/json"},
     }
     async with httpx.AsyncClient(timeout=60) as c:
-        r = await c.post(API.format(model=settings.gemini_model), json=payload, headers={"x-goog-api-key": settings.gemini_api_key})
+        r = await c.post(API.format(model=model), json=payload, headers={"x-goog-api-key": api_key})
     if r.status_code == 429:
         raise GeminiError("Gemini free limit reached (429). Try again later.")
     if r.status_code != 200:

@@ -8,7 +8,6 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.config import settings
 from app.database import get_database
 from app.dependencies import require_admin
 from app.models.response import APIResponse
@@ -18,6 +17,27 @@ from app.utils import performance as perf
 from app.utils.gemini_insights import GeminiError, anonymous_summary, generate
 
 admin_router = APIRouter(prefix="/admin/performance-ai", tags=["admin-performance-ai"])
+
+
+DEFAULT_MODEL = "gemini-2.5-flash"
+
+
+async def _secret(db) -> Dict[str, str]:
+    """Key and model from the database (never returned by any endpoint)."""
+    doc = await db.app_secrets.find_one({"_id": "gemini"}) or {}
+    return {"api_key": doc.get("api_key", ""), "model": doc.get("model") or DEFAULT_MODEL}
+
+
+async def _require_flag(db) -> None:
+    """The performance_ai setting must be ON (globally) before the admin can call Gemini."""
+    f = await db.feature_flags.find_one({"key": "performance_ai"}, {"_id": 0, "enabled": 1})
+    if not (f and f.get("enabled")):
+        raise HTTPException(status_code=403, detail="Turn on the performance_ai setting first (App settings), then generate.")
+
+
+class ConfigBody(BaseModel):
+    api_key: Optional[str] = Field(None, max_length=200)
+    model: Optional[str] = Field(None, max_length=60)
 
 
 class GenerateBody(BaseModel):
@@ -31,6 +51,8 @@ class BatchBody(GenerateBody):
 
 async def _make(db, user_id: str, language: str) -> Dict[str, Any]:
     """Generate and store insights for one user. Raises HTTPException with a readable reason."""
+    await _require_flag(db)
+    sec = await _secret(db)
     attempts = [a async for a in db.test_attempts.find({"user_id": user_id}, {"_id": 0}).sort("submitted_at", -1).limit(MAX_ATTEMPTS)]
     needed = int(await get_setting(db, "performance_unlock_mocks", perf.NEEDED_MOCKS_DEFAULT, {"id": user_id}, None, None))
     progress = perf.mock_progress(attempts, needed)
@@ -38,10 +60,11 @@ async def _make(db, user_id: str, language: str) -> Dict[str, Any]:
         raise HTTPException(status_code=409, detail=f"Dashboard not unlocked yet ({progress['done']}/{progress['needed']} full mocks)")
     numbers, extras = await dashboard_numbers(db, attempts, with_extras=True)
     try:
-        out = await generate(anonymous_summary(numbers, extras), language)
+        course = ((await db.courses.find_one({}, {"_id": 0, "name": 1})) or {}).get("name", "")
+        out = await generate(anonymous_summary(numbers, extras, course), language, sec["api_key"], sec["model"])
     except GeminiError as e:
         raise HTTPException(status_code=502, detail=str(e))
-    doc = {"user_id": user_id, **out, "language": language, "model": settings.gemini_model, "based_on_tests": numbers["overall"]["tests"], "generated_at": datetime.utcnow().isoformat() + "Z"}
+    doc = {"user_id": user_id, **out, "language": language, "model": sec["model"], "based_on_tests": numbers["overall"]["tests"], "generated_at": datetime.utcnow().isoformat() + "Z"}
     await db.performance_ai.replace_one({"user_id": user_id}, doc, upsert=True)
     return doc
 
@@ -64,7 +87,32 @@ async def overview(limit: int = 100, admin: dict = Depends(require_admin)):
          "ai": bool(ai.get(i)), "generated_at": ai.get(i, {}).get("generated_at")}
         for r in rows for i in [r["_id"]]
     ]
-    return APIResponse(message="OK", data={"key_set": bool(settings.gemini_api_key), "model": settings.gemini_model, "users": out, "with_ai": await db.performance_ai.count_documents({})})
+    sec = await _secret(db)
+    flag = await db.feature_flags.find_one({"key": "performance_ai"}, {"_id": 0, "enabled": 1})
+    return APIResponse(message="OK", data={"key_set": bool(sec["api_key"]), "model": sec["model"], "flag_on": bool(flag and flag.get("enabled")), "users": out, "with_ai": await db.performance_ai.count_documents({})})
+
+
+@admin_router.put("/config", response_model=APIResponse[Dict[str, Any]])
+async def save_config(body: ConfigBody, admin: dict = Depends(require_admin)):
+    """Save the Gemini key and/or model in the database. The key is write-only: no endpoint ever returns it."""
+    db = get_database()
+    upd = {}
+    if body.api_key is not None and body.api_key.strip():
+        upd["api_key"] = body.api_key.strip()
+    if body.model is not None and body.model.strip():
+        upd["model"] = body.model.strip()
+    if not upd:
+        raise HTTPException(status_code=422, detail="Nothing to save")
+    upd["updated_at"] = datetime.utcnow()
+    await db.app_secrets.update_one({"_id": "gemini"}, {"$set": upd}, upsert=True)
+    sec = await _secret(db)
+    return APIResponse(message="Saved", data={"key_set": bool(sec["api_key"]), "model": sec["model"]})
+
+
+@admin_router.delete("/config/key", response_model=APIResponse[Dict[str, Any]])
+async def delete_key(admin: dict = Depends(require_admin)):
+    await get_database().app_secrets.update_one({"_id": "gemini"}, {"$unset": {"api_key": ""}})
+    return APIResponse(message="Removed", data={"key_set": False})
 
 
 @admin_router.get("/{user_id}", response_model=APIResponse[Optional[Dict[str, Any]]])
@@ -76,6 +124,7 @@ async def get_one(user_id: str, admin: dict = Depends(require_admin)):
 async def batch(body: BatchBody, admin: dict = Depends(require_admin)):
     """Generate for up to `limit` users one by one (small pause between calls, free-tier friendly). Stops on a Gemini limit."""
     db = get_database()
+    await _require_flag(db)
     have = {d["user_id"] async for d in db.performance_ai.find({}, {"_id": 0, "user_id": 1})} if body.only_missing else set()
     cands = await db.test_attempts.aggregate([
         {"$match": {"test_type": "course"}}, {"$group": {"_id": "$user_id", "last": {"$max": "$submitted_at"}}}, {"$sort": {"last": -1}}, {"$limit": 300},
