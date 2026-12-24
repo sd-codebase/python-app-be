@@ -21,6 +21,7 @@ from app.dependencies import get_current_active_user
 from app.models.response import APIResponse
 from app.utils.pyq_scoring import score_attempt
 from app.utils.rate_limiter import limiter
+from app.utils.school import is_school
 from app.utils.unfinished_limit import ensure_can_start_new
 
 router = APIRouter(prefix="/pyq", tags=["pyq"])
@@ -177,11 +178,20 @@ def _merge_answers(attempt: dict, request: SaveRequest, valid_ids: set) -> dict:
 # ---------- papers ----------
 
 @router.get("/papers", response_model=APIResponse[List[Dict[str, Any]]])
-async def list_papers(current_user: dict = Depends(get_current_active_user)):
+async def list_papers(course_id: Optional[str] = None, current_user: dict = Depends(get_current_active_user)):
     """Published papers, newest first, with the user's attempt count and best score."""
     db = get_database()
-    papers = await db.pyq_papers.find({"status": "published"}, PAPER_LIST_FIELDS).to_list(length=None)
-    papers.sort(key=lambda p: (-(p.get("year") or 0), _neg_text(p.get("exam_date")), str(p.get("shift") or ""), p.get("paper_no") or 0))
+    if is_school():
+        # School model papers (सराव प्रश्नपत्रिका): no year; Paper 1 then Paper 2, in number order.
+        # Std 1-8 asks for one standard's papers with course_id.
+        query = {"status": "published"}
+        if course_id:
+            query["course_id"] = course_id
+        papers = await db.pyq_papers.find(query, {**PAPER_LIST_FIELDS, "course_id": 1, "seq": 1}).to_list(length=None)
+        papers.sort(key=lambda p: (p.get("paper_no") or 0, p.get("seq") or 0))
+    else:
+        papers = await db.pyq_papers.find({"status": "published"}, PAPER_LIST_FIELDS).to_list(length=None)
+        papers.sort(key=lambda p: (-(p.get("year") or 0), _neg_text(p.get("exam_date")), str(p.get("shift") or ""), p.get("paper_no") or 0))
 
     stats: Dict[str, dict] = {}
     cursor = db.pyq_attempts.aggregate([
