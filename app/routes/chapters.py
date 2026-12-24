@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app.database import get_database
 from app.models.chapter import Chapter
 from app.models.response import APIResponse
+from app.utils.school import is_school
 
 router = APIRouter(prefix="/chapters", tags=["chapters"])
 
@@ -23,6 +24,10 @@ async def get_chapters(
         query["is_active"] = is_active
     else:
         query["is_active"] = {"$ne": False}  # hidden chapters are not shown to students
+    if is_school():
+        # Chapters with no chapter test (study material only, or too few questions) are left out of the list
+        query["study_material_only"] = {"$ne": True}
+        query["skip_chapter_test"] = {"$ne": True}
 
     cursor = db.chapters.find(query).sort("order_num", 1).skip(skip).limit(limit)
     chapters = await cursor.to_list(length=limit)

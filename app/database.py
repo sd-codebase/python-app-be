@@ -1,5 +1,6 @@
 from motor.motor_asyncio import AsyncIOMotorClient
 from app.config import settings
+from app.utils.school import is_school
 
 client: AsyncIOMotorClient = None
 db = None
@@ -20,7 +21,7 @@ async def connect_to_mongo():
     await db.questions.create_index("id", unique=True)
     await db.study_materials.create_index([("chapter_id", 1), ("order_num", 1)])
     # School apps repeat question text (same instruction, different table), so they have no unique text index
-    if settings.database_name not in ("scholarship-4", "scholarship-7", "school-1-8"):
+    if not is_school():
         await db.questions.create_index([("question", 1), ("answer", 1)], unique=True)
 
     # User indexes

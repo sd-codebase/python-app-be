@@ -1,0 +1,8 @@
+"""The school apps (Std 4, Std 7, Std 1-8). Everything gated on this leaves the other apps unchanged."""
+from app.config import settings
+
+SCHOOL_DATABASES = ("scholarship-4", "scholarship-7", "school-1-8")
+
+
+def is_school() -> bool:
+    return settings.database_name in SCHOOL_DATABASES
