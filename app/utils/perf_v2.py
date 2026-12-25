@@ -118,12 +118,30 @@ def tiers_from_counts(counts: Dict[str, int]) -> Dict[str, str]:
     return {c: ("often" if i < third else "sometimes" if i < 2 * third else "rarely") for i, c in enumerate(ranked)}
 
 
+def _num(*vals) -> Optional[float]:
+    for v in vals:
+        if v is not None:
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                continue
+    return None
+
+
+def question_marks(q: dict, a: dict) -> Tuple[float, float]:
+    """Marks and negative of one question, from the question's own snapshot first, then the attempt.
+    Tests store marks_per_question/negative_marks per question, DPTs store marks/negative."""
+    mpq = _num(q.get("marks_per_question"), q.get("marks"), a.get("marks_per_question"))
+    neg = _num(q.get("negative_marks"), q.get("negative"), a.get("negative_marks"))
+    return (mpq if mpq is not None else 4.0), (neg or 0.0)
+
+
 def chapter_rows(attempts: List[dict], meta: Dict[str, dict], names: Dict[str, Dict[str, str]], tiers: Dict[str, str], rules: dict = RULES) -> List[dict]:
     attempts = sorted(attempts, key=lambda a: a.get("submitted_at") or datetime.min)
     ch: Dict[str, dict] = defaultdict(lambda: {"c": 0, "w": 0, "s": 0, "lost": 0.0, "seq": [], "subject": "", "topics": defaultdict(lambda: [0, 0])})
     for a in attempts:
-        mpq, neg = float(a.get("marks_per_question") or 4), float(a.get("negative_marks") or 0)
         for q in a.get("questions") or []:
+            mpq, neg = question_marks(q, a)
             m = meta.get(q.get("question_id"), {})
             cid = m.get("chapter_id")
             if not cid:
