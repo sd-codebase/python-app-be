@@ -18,6 +18,7 @@ from app.routes.activity_logs import router as activity_logs_router
 from app.routes.question_reports import router as question_reports_router
 from app.routes.offer_banner import router as offer_banner_router
 from app.routes.support_tickets import router as support_router
+from app.routes.students import router as students_router
 
 __all__ = [
     "courses_router",
@@ -42,4 +43,5 @@ __all__ = [
     "question_reports_router",
     "offer_banner_router",
     "support_router",
+    "students_router",
 ]

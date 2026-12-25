@@ -264,6 +264,9 @@ async def start_set(subject_key: str, current_user: dict = Depends(get_current_a
     if not snapshot:
         raise HTTPException(status_code=404, detail="No practice set for this subject today")
 
+    # The time limit comes only from the set's data (fix the data if it is missing), never a default here
+    if not dpp.get("time_limit_minutes"):
+        raise HTTPException(status_code=500, detail="This daily practice has no time limit set")
     attempt = {
         "id": str(uuid4()),
         "user_id": current_user["id"],
@@ -272,7 +275,7 @@ async def start_set(subject_key: str, current_user: dict = Depends(get_current_a
         "subject_key": subject_key,
         "subject_name": dpp.get("subject_name"),
         "subject_name_en": dpp.get("subject_name_en"),
-        "time_limit_minutes": dpp.get("time_limit_minutes") or 15,
+        "time_limit_minutes": dpp["time_limit_minutes"],
         "total_questions": len(snapshot),
         "questions": snapshot,
         "status": "in_progress",
