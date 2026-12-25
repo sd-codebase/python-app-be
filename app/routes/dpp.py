@@ -307,10 +307,10 @@ async def list_attempts(status_filter: Optional[str] = None, skip: int = 0, limi
     if status_filter in ("in_progress", "submitted"):
         query["status"] = status_filter
     limit = max(1, min(limit, 100))
-    cursor = db.dpp_attempts.find(query, {"_id": 0, "questions": 0}).sort("started_at", -1).skip(max(skip, 0)).limit(limit)
+    # Only each question's answer is read (for answered_count); the summary returns no questions
+    cursor = db.dpp_attempts.find(query, {"_id": 0, "questions.question_id": 0, "questions.correct_answer": 0}).sort("started_at", -1).skip(max(skip, 0)).limit(limit)
     result = []
     async for a in cursor:
-        a["questions"] = []
         result.append(_attempt_summary(a))
     return {"data": result, "message": "Attempts retrieved successfully"}
 
