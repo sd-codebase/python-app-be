@@ -203,10 +203,12 @@ async def get_today(course_id: Optional[str] = None, current_user: dict = Depend
     await _expire_stale(db, current_user["id"], today_s)
 
     sets = await _ordered_sets(db, today.strftime("%m%d"), course_id)
-    attempts = {
-        a["subject_key"]: a
-        async for a in db.dpp_attempts.find({"user_id": current_user["id"], "date": today_s, "status": {"$in": ["in_progress", "submitted"]}}, {"_id": 0}).sort("attempt_no", 1)
-    }  # a later attempt replaces an earlier one in the dict: the latest attempt is the one shown
+    done_today = set()  # sets finished at least once today (a retake in progress still counts as done)
+    attempts = {}
+    async for a in db.dpp_attempts.find({"user_id": current_user["id"], "date": today_s, "status": {"$in": ["in_progress", "submitted"]}}, {"_id": 0}).sort("attempt_no", 1):
+        attempts[a["subject_key"]] = a  # a later attempt replaces an earlier one: the latest attempt is the one shown
+        if a["status"] == "submitted":
+            done_today.add(a["subject_key"])
     items = []
     for s in sets:
         a = attempts.get(s["subject_key"])
@@ -219,6 +221,7 @@ async def get_today(course_id: Optional[str] = None, current_user: dict = Depend
             "marking": marking_text(),
             "status": a["status"] if a else "not_started",
             "attempt_id": a["id"] if a else None,
+            "done_today": s["subject_key"] in done_today,
         }
         if a:
             item.update({k: v for k, v in _attempt_summary(a).items() if k in ("answered_count", "remaining_seconds", "score", "max_score", "correct_count", "wrong_count", "unanswered")})
