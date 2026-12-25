@@ -4,6 +4,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.config import settings
 from app.database import get_database
 from app.utils.security import decode_token
+from app.utils.school import is_multi_user
 from app.models.user import UserRole
 
 security = HTTPBearer()
@@ -59,7 +60,7 @@ async def get_current_active_user(request: Request, current_user: dict = Depends
     per user). The account id stays in current_user["account_id"].
     """
     _check_active(current_user)
-    if settings.app_for != "school18" or not current_user.get("students_setup_done") or request.url.path.startswith(ACCOUNT_PATHS):
+    if not is_multi_user() or not current_user.get("students_setup_done") or request.url.path.startswith(ACCOUNT_PATHS):
         return current_user
     student_id = request.headers.get("x-student-id")
     if not student_id:
