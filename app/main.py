@@ -32,6 +32,7 @@ from app.routes import (
     question_reports_router,
     offer_banner_router,
     support_router,
+    students_router,
 )
 from app.routes.study_materials import router as study_materials_router
 
@@ -113,6 +114,7 @@ app.include_router(activity_logs_router, prefix="/api")
 app.include_router(question_reports_router, prefix="/api")
 app.include_router(offer_banner_router, prefix="/api")
 app.include_router(support_router, prefix="/api")
+app.include_router(students_router, prefix="/api")
 
 
 @app.get("/")
