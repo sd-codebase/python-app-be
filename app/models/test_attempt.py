@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Optional, List
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from enum import Enum
 
 
@@ -28,6 +28,7 @@ class RankPrediction(BaseModel):
 class SubmitAnswerItem(BaseModel):
     question_id: str
     user_answer: Optional[str] = None
+    time_spent_seconds: Optional[int] = Field(None, ge=0, le=86400)  # newer apps; feeds the performance dashboard
 
 
 class SubmitTestRequest(BaseModel):

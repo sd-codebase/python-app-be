@@ -1,8 +1,9 @@
 from datetime import datetime
 from uuid import uuid4
 from typing import List, Optional
-from fastapi import APIRouter, HTTPException, Depends, status
+from fastapi import APIRouter, HTTPException, Depends, Query, Request, status
 
+from app.utils.time_check import clamp_time_taken
 from app.utils.grading import score_question, STATUS_CORRECT, STATUS_PARTIAL, STATUS_WRONG
 from app.database import get_database
 from app.models.response import APIResponse
@@ -15,6 +16,7 @@ from app.models.test_attempt import (
     AttemptDetailResponse,
 )
 from app.dependencies import get_current_active_user
+from app.routes.credits import review_locked, review_not_paid
 from app.utils.rank_prediction import get_rank_prediction_from_test
 
 router = APIRouter(prefix="/tests", tags=["test-attempts"])
@@ -40,6 +42,7 @@ async def find_test(test_id: str):
 @router.post("/submit", response_model=APIResponse[SubmitTestResponse])
 async def submit_test(
     request: SubmitTestRequest,
+    http_request: Request,
     current_user: dict = Depends(get_current_active_user)
 ):
     """
@@ -94,6 +97,7 @@ async def submit_test(
 
     # Create user answers map
     user_answers_map = {a.question_id: a.user_answer for a in request.answers}
+    time_map = {a.question_id: a.time_spent_seconds for a in request.answers if a.time_spent_seconds is not None}
 
     # Calculate results with per-question scoring
     results = []
@@ -143,6 +147,7 @@ async def submit_test(
             "marks_awarded": awarded,
             "status": q_status,
             "type": q_type,
+            **({"time_spent_seconds": time_map[question_id]} if question_id in time_map else {}),
         })
 
     total = test["total_questions"]
@@ -159,6 +164,10 @@ async def submit_test(
     rank_prediction = await get_rank_prediction_from_test(
         db, score, max_score, test_type, reference_id
     )
+
+    # The server does not trust the reported time: it cannot exceed the test's limit (plus a minute of slack).
+    # A larger claim is cut to the limit and the attempt is marked time_suspect for the admin.
+    time_taken, time_suspect = clamp_time_taken(request.time_taken_seconds, int(test.get("time_limit_minutes") or 0) * 60)
 
     # Create attempt record
     attempt_id = str(uuid4())
@@ -187,13 +196,23 @@ async def submit_test(
         "score": score,
         "max_score": max_score,
         "percentage": round(percentage, 2),
-        "time_taken_seconds": request.time_taken_seconds,
+        "time_taken_seconds": time_taken,
+        **({"time_taken_reported": request.time_taken_seconds, "time_suspect": True} if time_suspect else {}),
         "started_at": now,  # Using submission time as started time
         "submitted_at": now,
         "rank_prediction": rank_prediction,
     }
 
     await db.test_attempts.insert_one(attempt_doc)
+
+    # Mistake notebook (performance dashboard). Never blocks or fails a submit.
+    try:
+        from app.routes.feature_flags import flag_on
+        from app.utils.mistakes import record_attempt
+        if await flag_on(db, "performance_dashboard", current_user, http_request.headers.get("x-app-version"), (http_request.headers.get("x-app-platform") or "").lower() or None):
+            await record_attempt(db, current_user["id"], attempt_doc)
+    except Exception:
+        pass
 
     # Update is_submitted in the original test document
     if test_source == TestSource.USER_GENERATED:
@@ -202,6 +221,9 @@ async def submit_test(
             {"$set": {"is_submitted": True, "submitted_at": now, "score": score}}
         )
 
+    # Review is paid: when the server check is on, the answer key is not handed out here (the Review screen asks for it)
+    locked = await review_locked(db, current_user, http_request, test_type, attempt_id)
+    shown = [{**r, "correct_answer": ""} for r in results] if locked else results
     return {
         "data": {
             "attempt_id": attempt_id,
@@ -217,8 +239,8 @@ async def submit_test(
             "max_score": max_score,
             "percentage": round(percentage, 2),
             "negative_marking_applied": negative_marks > 0,
-            "time_taken_seconds": request.time_taken_seconds,
-            "results": [QuestionResult(**r).model_dump() for r in results],
+            "time_taken_seconds": time_taken,
+            "results": [QuestionResult(**r).model_dump() for r in shown],
             "submitted_at": now,
             "rank_prediction": rank_prediction,
         },
@@ -284,6 +306,8 @@ async def get_attempt_history(
 @router.get("/attempts/{attempt_id}", response_model=APIResponse[AttemptDetailResponse])
 async def get_attempt_detail(
     attempt_id: str,
+    request: Request,
+    for_: Optional[str] = Query(None, alias="for", max_length=10),
     current_user: dict = Depends(get_current_active_user)
 ):
     """Get detailed results of a specific attempt."""
@@ -310,6 +334,13 @@ async def get_attempt_detail(
             detail="You do not have permission to view this attempt"
         )
 
+    # Review is paid (server check, behind the review_gate flag): `?for=review` is refused until paid; other
+    # screens (result, analysis) get the same data without the answer key.
+    results_out = attempt["questions"]
+    if await review_locked(db, current_user, request, attempt.get("test_type"), attempt_id):
+        if for_ == "review":
+            raise review_not_paid()
+        results_out = [{**q, "correct_answer": ""} for q in results_out]
     return {
         "data": {
             "attempt_id": attempt["id"],
@@ -328,7 +359,7 @@ async def get_attempt_detail(
             "percentage": attempt["percentage"],
             "negative_marking_applied": attempt.get("negative_marks", 1.0) > 0,
             "time_taken_seconds": attempt.get("time_taken_seconds"),
-            "results": [QuestionResult(**q).model_dump() for q in attempt["questions"]],
+            "results": [QuestionResult(**q).model_dump() for q in results_out],
             "submitted_at": attempt["submitted_at"],
             "rank_prediction": attempt.get("rank_prediction"),
         },
