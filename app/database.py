@@ -20,8 +20,9 @@ async def connect_to_mongo():
     await db.topics.create_index([("order_num", 1), ("chapter_id", 1)], unique=True)
     await db.questions.create_index("id", unique=True)
     await db.study_materials.create_index([("chapter_id", 1), ("order_num", 1)])
-    # School apps repeat question text (same instruction, different table), so they have no unique text index
-    if not is_school():
+    # School apps repeat question text (same instruction, different table), and MHT-CET has genuinely different questions
+    # that share text and answer (the options differ), so these databases have no unique text index
+    if not is_school() and settings.database_name not in ("mht-cet-pcm", "mht-cet-pcb"):
         await db.questions.create_index([("question", 1), ("answer", 1)], unique=True)
 
     # User indexes
@@ -78,10 +79,15 @@ async def connect_to_mongo():
     await db.pyq_attempts.create_index([("user_id", 1), ("paper_id", 1), ("attempt_no", 1)], unique=True)
     await db.pyq_attempts.create_index([("user_id", 1), ("started_at", -1)])
 
-    # DPP attempts (one per user, date and subject set)
+    # DPP attempts (numbered per user, date and subject set; attempt_no is missing on old rows = 1)
     await db.dpp_attempts.create_index("id", unique=True)
-    await db.dpp_attempts.create_index([("user_id", 1), ("date", 1), ("subject_key", 1)], unique=True)
+    try:  # the old index allowed only one attempt a day; re-attempts need attempt_no in the key
+        await db.dpp_attempts.drop_index("user_id_1_date_1_subject_key_1")
+    except Exception:
+        pass
+    await db.dpp_attempts.create_index([("user_id", 1), ("date", 1), ("subject_key", 1), ("attempt_no", 1)], unique=True)
     await db.dpp_attempts.create_index([("user_id", 1), ("status", 1), ("date", 1)])
+
 
     # Global notifications
     await db.global_notifications.create_index("id", unique=True)

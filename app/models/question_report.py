@@ -22,6 +22,8 @@ class ReportStatus(str, Enum):
 class CreateQuestionReportRequest(BaseModel):
     attempt_id: str = Field(..., min_length=1, max_length=100)
     question_id: str = Field(..., min_length=1, max_length=100)
+    # Which kind of attempt: a generated test (default, as before), a previous-year paper or a daily practice set
+    kind: str = Field("test", pattern="^(test|pyq|dpp)$")
     reason: ReportReason
     comment: Optional[str] = Field(None, max_length=300)
 

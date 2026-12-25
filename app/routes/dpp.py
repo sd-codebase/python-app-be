@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
@@ -19,6 +19,7 @@ from app.config import settings
 from app.database import get_database
 from app.dependencies import get_current_active_user
 from app.models.response import APIResponse
+from app.routes.feature_flags import flag_on
 from app.utils.grading import score_question
 from app.utils.pyq_scoring import _same_value
 
@@ -204,8 +205,8 @@ async def get_today(course_id: Optional[str] = None, current_user: dict = Depend
     sets = await _ordered_sets(db, today.strftime("%m%d"), course_id)
     attempts = {
         a["subject_key"]: a
-        async for a in db.dpp_attempts.find({"user_id": current_user["id"], "date": today_s, "status": {"$in": ["in_progress", "submitted"]}}, {"_id": 0})
-    }
+        async for a in db.dpp_attempts.find({"user_id": current_user["id"], "date": today_s, "status": {"$in": ["in_progress", "submitted"]}}, {"_id": 0}).sort("attempt_no", 1)
+    }  # a later attempt replaces an earlier one in the dict: the latest attempt is the one shown
     items = []
     for s in sets:
         a = attempts.get(s["subject_key"])
@@ -226,8 +227,9 @@ async def get_today(course_id: Optional[str] = None, current_user: dict = Depend
 
 
 @router.post("/sets/{subject_key}/start", response_model=APIResponse[Dict[str, Any]], status_code=201)
-async def start_set(subject_key: str, current_user: dict = Depends(get_current_active_user)):
-    """Start today's set for a subject, or resume it. A submitted set can not be attempted again."""
+async def start_set(subject_key: str, request: Request, current_user: dict = Depends(get_current_active_user)):
+    """Start today's set for a subject, or resume it. A submitted set can be attempted again the same day (until 11:59 pm India time)
+    when the `dpt_reattempt` setting is on for the user; each attempt is kept and the latest one is the one shown."""
     db = get_database()
     today = ist_today()
     today_s = today.isoformat()
@@ -237,10 +239,13 @@ async def start_set(subject_key: str, current_user: dict = Depends(get_current_a
     if not dpp:
         raise HTTPException(status_code=404, detail="No practice set for this subject today")
 
-    existing = await db.dpp_attempts.find_one({"user_id": current_user["id"], "date": today_s, "subject_key": subject_key}, {"_id": 0})
+    existing = await db.dpp_attempts.find_one({"user_id": current_user["id"], "date": today_s, "subject_key": subject_key}, {"_id": 0}, sort=[("attempt_no", -1)])
+    attempt_no = 1
     if existing:
         if existing["status"] == "submitted":
-            raise HTTPException(status_code=409, detail="Today's set is already submitted")
+            if not await flag_on(db, "dpt_reattempt", current_user, request.headers.get("x-app-version"), (request.headers.get("x-app-platform") or "").lower() or None):
+                raise HTTPException(status_code=409, detail="Today's set is already submitted")
+            attempt_no = int(existing.get("attempt_no") or 1) + 1
         if existing["status"] == "in_progress":
             return {"data": await _attempt_payload(db, existing), "message": "Resuming existing attempt"}
 
@@ -271,6 +276,7 @@ async def start_set(subject_key: str, current_user: dict = Depends(get_current_a
         "id": str(uuid4()),
         "user_id": current_user["id"],
         "date": today_s,
+        "attempt_no": attempt_no,
         "key": today.strftime("%m%d"),
         "subject_key": subject_key,
         "subject_name": dpp.get("subject_name"),

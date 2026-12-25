@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from app.routes.credits import review_locked, review_not_paid
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
@@ -241,7 +242,7 @@ async def get_paper(slug: str, current_user: dict = Depends(get_current_active_u
 
 
 @router.post("/papers/{slug}/start", response_model=APIResponse[Dict[str, Any]], status_code=201)
-async def start_attempt(slug: str, current_user: dict = Depends(get_current_active_user)):
+async def start_attempt(slug: str, request: Request, current_user: dict = Depends(get_current_active_user)):
     """Start a new attempt. An unfinished attempt on the same paper is resumed instead (always allowed);
     a new one is refused while the user has MAX_UNFINISHED unfinished tests/papers."""
     db = get_database()
@@ -253,6 +254,11 @@ async def start_attempt(slug: str, current_user: dict = Depends(get_current_acti
 
     # A new attempt counts toward the same limit of unfinished tests/papers as generated tests
     await ensure_can_start_new(db, current_user["id"])
+
+    # Credits (only when the `credits` setting is on for this user). Resuming above is free. Raises 402 if too few.
+    from app.routes.credits import charge_generation, refund_generation
+    charge_ref = str(uuid4())
+    await charge_generation(db, current_user, request, "pyq", charge_ref)
 
     total = await db.pyq_questions.count_documents({"paper_id": paper["id"]})
     for _ in range(3):
@@ -279,6 +285,7 @@ async def start_attempt(slug: str, current_user: dict = Depends(get_current_acti
             return {"data": await _attempt_payload(db, attempt, paper), "message": "Attempt started successfully"}
         except DuplicateKeyError:
             continue
+    await refund_generation(db, current_user["id"], charge_ref)
     raise HTTPException(status_code=409, detail="Could not start the attempt, please try again")
 
 
@@ -378,12 +385,14 @@ async def submit_attempt(attempt_id: str, request: SaveRequest, current_user: di
 
 
 @router.get("/attempts/{attempt_id}/review", response_model=APIResponse[Dict[str, Any]])
-async def review_attempt(attempt_id: str, current_user: dict = Depends(get_current_active_user)):
+async def review_attempt(attempt_id: str, request: Request, current_user: dict = Depends(get_current_active_user)):
     """A submitted attempt with the correct answers, marks per question and the solutions (when present)."""
     db = get_database()
     attempt = await _own_attempt(db, attempt_id, current_user)
     if attempt["status"] != "submitted":
         raise HTTPException(status_code=400, detail="This attempt has not been submitted")
+    if await review_locked(db, current_user, request, "pyq", attempt_id):
+        raise review_not_paid()
     questions = {q["id"]: q for q in await _paper_questions(db, attempt["paper_id"])}
 
     items = []
