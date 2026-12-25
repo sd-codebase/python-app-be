@@ -37,7 +37,29 @@ def _course() -> str:
     return settings.database_name
 
 
-def marking(question: dict) -> Dict[str, Any]:
+# Courses whose marks depend on the question type keep the rules below; every other course takes its
+# marks from its Subject Test in set_tests (the data), the same way the time limit comes from data.
+_TYPE_RULED = ("jee-advanced", "jee-mains")
+
+
+async def subject_test_marking(db) -> Optional[Dict[str, Any]]:
+    """Marks per question and negative marks of this course's active Subject Test, or None if it has none."""
+    if _course() in _TYPE_RULED:
+        return None
+    st = await db.set_tests.find_one({"test_type": "subject", "is_active": {"$ne": False}}, {"_id": 0, "sections": 1, "marks_per_question": 1, "negative_marks": 1})
+    if not st:
+        return None
+    sec = (st.get("sections") or [{}])[0]
+    mpq = sec.get("marks_per_question", st.get("marks_per_question"))
+    if mpq is None:
+        return None
+    neg = sec.get("negative_marks", st.get("negative_marks")) or 0
+    return {"marks": float(mpq), "negative": float(neg), "scoring": None}
+
+
+def marking(question: dict, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    if data:
+        return dict(data)
     qtype = question.get("type")
     course = _course()
     if course == "jee-advanced":
@@ -60,8 +82,15 @@ def marking(question: dict) -> Dict[str, Any]:
     return {"marks": 4.0, "negative": 1.0, "scoring": None}
 
 
-def marking_text() -> str:
+def _fmt(x: float) -> str:
+    return str(int(x)) if float(x).is_integer() else str(x)
+
+
+def marking_text(data: Optional[Dict[str, Any]] = None) -> str:
     """Marking shown on the "Ready to start" screen, e.g. "+4 / -1"."""
+    if data:
+        neg = data["negative"]
+        return f"+{_fmt(data['marks'])} / " + (f"-{_fmt(neg)}" if neg else "0")
     course = _course()
     if course == "jee-advanced":
         return "+3 / -1 (varies by question type)"
@@ -209,6 +238,7 @@ async def get_today(course_id: Optional[str] = None, current_user: dict = Depend
         attempts[a["subject_key"]] = a  # a later attempt replaces an earlier one: the latest attempt is the one shown
         if a["status"] == "submitted":
             done_today.add(a["subject_key"])
+    data_marks = await subject_test_marking(db)
     items = []
     for s in sets:
         a = attempts.get(s["subject_key"])
@@ -218,7 +248,7 @@ async def get_today(course_id: Optional[str] = None, current_user: dict = Depend
             "subject_name_en": s.get("subject_name_en"),
             "question_count": len(s.get("question_ids") or []),
             "time_limit_minutes": s.get("time_limit_minutes"),
-            "marking": marking_text(),
+            "marking": marking_text(data_marks),
             "status": a["status"] if a else "not_started",
             "attempt_id": a["id"] if a else None,
             "done_today": s["subject_key"] in done_today,
@@ -253,12 +283,13 @@ async def start_set(subject_key: str, request: Request, current_user: dict = Dep
             return {"data": await _attempt_payload(db, existing), "message": "Resuming existing attempt"}
 
     bank = await _bank_questions(db, dpp["question_ids"])
+    data_marks = await subject_test_marking(db)
     snapshot = []
     for qid in dpp["question_ids"]:
         q = bank.get(qid)
         if not q:
             continue  # deactivated or missing question: skip it instead of failing the set
-        m = marking(q)
+        m = marking(q, data_marks)
         snapshot.append({
             "question_id": qid,
             "correct_answer": q.get("answer") or "",
