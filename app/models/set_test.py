@@ -153,5 +153,6 @@ class SetTestListResponse(BaseModel):
     time_limit_minutes: int
     is_active: bool
     test_type: str
+    course_id: Optional[str] = None  # full mocks: their course (Std 1-8: the standard)
     created_at: datetime
     updated_at: datetime
