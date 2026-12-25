@@ -43,7 +43,7 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
 
 
 # Std 1-8 (school18): routes that stay on the account, not on the active user (sign-in, users/PIN, support, logs, share).
-ACCOUNT_PATHS = ("/api/auth", "/api/students", "/api/support", "/api/activity-logs", "/api/share", "/api/question-reports")
+ACCOUNT_PATHS = ("/api/auth", "/api/students", "/api/features", "/api/support", "/api/activity-logs", "/api/share", "/api/question-reports")
 
 
 async def get_current_account(current_user: dict = Depends(get_current_user)):
