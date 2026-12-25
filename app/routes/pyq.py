@@ -23,6 +23,7 @@ from app.models.response import APIResponse
 from app.utils.pyq_scoring import score_attempt
 from app.utils.rate_limiter import limiter
 from app.utils.school import is_school
+from app.utils.time_check import clamp_time_taken
 from app.utils.unfinished_limit import ensure_can_start_new
 
 router = APIRouter(prefix="/pyq", tags=["pyq"])
@@ -353,11 +354,15 @@ async def submit_attempt(attempt_id: str, request: SaveRequest, current_user: di
 
     now = datetime.utcnow()
     time_spent = request.time_spent_sec if request.time_spent_sec is not None else int((now - attempt["started_at"]).total_seconds())
+    # Same rule as tests: never negative or longer than the paper's time; a larger claim is cut and marked for the admin
+    reported = time_spent
+    time_spent, time_suspect = clamp_time_taken(time_spent, int(attempt.get("duration_minutes") or 0) * 60)
     update = {
         "answers": answers,
         "status": "submitted",
         "submitted_at": now,
         "time_spent_sec": time_spent,
+        **({"time_spent_reported": reported, "time_suspect": True} if time_suspect else {}),
         "score": outcome["score"],
         "max_score": outcome["max_score"],
         "percentage": outcome["percentage"],
