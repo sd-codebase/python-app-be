@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from app.config import settings
 from app.database import get_database
 from app.dependencies import get_current_account
+from app.utils.school import is_multi_user
 from app.models.response import APIResponse
 from app.utils.otp import generate_otp, get_otp_expiry, is_otp_valid
 from app.utils.rate_limiter import limiter
@@ -55,7 +56,7 @@ class PinResetVerifyRequest(BaseModel):
 
 
 def _school_only():
-    if settings.app_for != "school18":
+    if not is_multi_user():
         raise HTTPException(status_code=404, detail="Not found")
 
 
