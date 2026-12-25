@@ -96,8 +96,11 @@ def _remaining_seconds(attempt: dict) -> int:
     return max(int(attempt["time_limit_minutes"] * 60 - elapsed), 0)
 
 
-async def _ordered_sets(db, key: str) -> List[dict]:
-    sets = await db.dpp_sets.find({"key": key}, {"_id": 0}).to_list(length=None)
+async def _ordered_sets(db, key: str, course_id: Optional[str] = None) -> List[dict]:
+    query: Dict[str, Any] = {"key": key}
+    if course_id:  # Std 1-8: one standard's sets
+        query["course_id"] = course_id
+    sets = await db.dpp_sets.find(query, {"_id": 0}).to_list(length=None)
     order: Dict[str, Any] = {}
     ids = [i for s in sets for i in (s.get("subject_ids") or [])[:1]]
     async for sub in db.subjects.find({"id": {"$in": ids}}, {"id": 1, "order_num": 1, "_id": 0}):
@@ -191,14 +194,14 @@ def _usable(attempt: dict, today: str) -> bool:
 # ---------- today ----------
 
 @router.get("/today", response_model=APIResponse[Dict[str, Any]])
-async def get_today(current_user: dict = Depends(get_current_active_user)):
-    """Today's practice sets (India time) with the user's status on each."""
+async def get_today(course_id: Optional[str] = None, current_user: dict = Depends(get_current_active_user)):
+    """Today's practice sets (India time) with the user's status on each. Std 1-8 passes course_id for one standard."""
     db = get_database()
     today = ist_today()
     today_s = today.isoformat()
     await _expire_stale(db, current_user["id"], today_s)
 
-    sets = await _ordered_sets(db, today.strftime("%m%d"))
+    sets = await _ordered_sets(db, today.strftime("%m%d"), course_id)
     attempts = {
         a["subject_key"]: a
         async for a in db.dpp_attempts.find({"user_id": current_user["id"], "date": today_s, "status": {"$in": ["in_progress", "submitted"]}}, {"_id": 0})

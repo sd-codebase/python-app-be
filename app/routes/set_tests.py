@@ -60,6 +60,7 @@ async def get_set_tests(
                 "time_limit_minutes": t["time_limit_minutes"],
                 "is_active": t["is_active"],
                 "test_type": t["test_type"],
+                "course_id": t.get("course_id"),
                 "created_at": t["created_at"],
                 "updated_at": t["updated_at"],
             }
