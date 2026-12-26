@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     # Set TEST_POOL_ENABLED=false in .env and restart to go back to on-the-spot selection, no code deploy needed.
     test_pool_enabled: bool = True
 
+    # QVerify (internal question-verification app, TestFlight only). Empty = the /api/verify routes answer 404.
+    # The routes also need feature flag `qverify` enabled in this app's database.
+    verify_key: str = ""
+
     # Test Settings
     test_num_questions: int = 30
     test_negative_marking: bool = True

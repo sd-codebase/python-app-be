@@ -40,6 +40,7 @@ from app.routes.app_version import router as app_version_router, version_gate
 from app.routes.credits import router as credits_router
 from app.routes.purchases import router as purchases_router
 from app.routes.performance import router as performance_router
+from app.routes.verify import router as verify_router
 
 
 @asynccontextmanager
@@ -126,6 +127,7 @@ app.include_router(activity_logs_router, prefix="/api")
 app.include_router(question_reports_router, prefix="/api")
 app.include_router(offer_banner_router, prefix="/api")
 app.include_router(support_router, prefix="/api")
+app.include_router(verify_router, prefix="/api")
 app.include_router(students_router, prefix="/api")
 
 
