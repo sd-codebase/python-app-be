@@ -19,6 +19,14 @@ APPS = {
     "policebharti": ("Police Bharti", "police-bharti", "policebharti"),
 }
 
+# The school apps, for pages that cover every app (Switches). Their other data stays out of the pages above.
+SCHOOL_APPS = {
+    "std4": ("Std 4", "scholarship-4", "scholarship4"),
+    "std7": ("Std 7", "scholarship-7", "scholarship7"),
+    "std18": ("Std 1-8", "school-1-8", "school18"),
+}
+ALL_APPS = {**APPS, **SCHOOL_APPS}
+
 # Heavy scans run one at a time: several at once froze the server on 2026-12-21
 heavy = asyncio.Lock()
 
@@ -47,15 +55,33 @@ _edit_client = None
 _bound: ContextVar = ContextVar("admin_edit_db")
 
 
-def edit_db(app: str):
+def _editor() -> AsyncIOMotorClient:
     global _edit_client
-    if app not in APPS:
-        raise HTTPException(status_code=404, detail="Unknown app")
     if not settings.admin_mongodb_edit_url:
         raise HTTPException(status_code=503, detail="Editing is not set up")
     if _edit_client is None:
         _edit_client = AsyncIOMotorClient(settings.admin_mongodb_edit_url, maxPoolSize=5, serverSelectionTimeoutMS=8000)
-    return _edit_client[APPS[app][1]]
+    return _edit_client
+
+
+def edit_db(app: str):
+    if app not in APPS:
+        raise HTTPException(status_code=404, detail="Unknown app")
+    return _editor()[APPS[app][1]]
+
+
+def any_app_db(app: str):
+    """Read-only database of any of the 10 apps, school apps included."""
+    if app not in ALL_APPS:
+        raise HTTPException(status_code=404, detail="Unknown app")
+    return client()[ALL_APPS[app][1]]
+
+
+def any_edit_db(app: str):
+    """Editing database of any of the 10 apps, school apps included."""
+    if app not in ALL_APPS:
+        raise HTTPException(status_code=404, detail="Unknown app")
+    return _editor()[ALL_APPS[app][1]]
 
 
 def use_for_editing(app: str) -> None:
