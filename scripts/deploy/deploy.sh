@@ -7,7 +7,8 @@
 # Watch time after each server: WATCH=120 (seconds, 0 = skip the traffic watch).
 set -u
 HOST=root@189.72.146.80
-APPS="jeeadvanced-backend:jeeadvanced-backend:8052 mpscgs-backend:mpscgs-backend:8053 mhtcetpcm-backend:mhtcetpcm-backend:8054 mhtcetpcb-backend:mhtcetpcb-backend:8055 policebharti-backend:policebharti-backend:8056 neet-backend:neet-backend:8051 jeemains-backend:python-app-be:8050 scholarship4-backend:scholarship4-backend:8057 scholarship7-backend:scholarship7-backend:8058 school18-backend:school18-backend:8059"
+# pm2 name : dir under /var/www/apps : port : nginx site (its own log /var/log/nginx/<site>.access.log)
+APPS="jeeadvanced-backend:jeeadvanced-backend:8052:jeeadvanced mpscgs-backend:mpscgs-backend:8053:mpscgs mhtcetpcm-backend:mhtcetpcm-backend:8054:mhtcetpcm mhtcetpcb-backend:mhtcetpcb-backend:8055:mhtcetpcb policebharti-backend:policebharti-backend:8056:policebharti neet-backend:neet-backend:8051:neet jeemains-backend:python-app-be:8050:jeemain scholarship4-backend:scholarship4-backend:8057:scholarship4 scholarship7-backend:scholarship7-backend:8058:scholarship7 school18-backend:school18-backend:8059:school18"
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd)
 # a Python that has the app's packages (FastAPI): PYTHON=... wins, else the venv of this checkout or of the main be checkout
 PY=${PYTHON:-}
@@ -33,12 +34,12 @@ case $mode in
     exit $rc ;;
   check)
     ship_kit; fail=0
-    for a in $(selected); do IFS=: read name dir port <<<"$a"; echo "== $name"; ssh -o BatchMode=yes $HOST "bash /tmp/deploy-gate/remote_deploy.sh $name $dir $port 0 --check-only" || fail=1; done
+    for a in $(selected); do IFS=: read name dir port site <<<"$a"; echo "== $name"; ssh -o BatchMode=yes $HOST "bash /tmp/deploy-gate/remote_deploy.sh $name $dir $port 0 --check-only" || fail=1; done
     ssh -o BatchMode=yes $HOST 'rm -rf /tmp/deploy-gate'; exit $fail ;;
   prepare)
     [ -z "$want" ] && { echo "name the app(s) to prepare, e.g.: deploy.sh prepare scholarship4-backend"; exit 2; }
     ship_kit
-    for a in $(selected); do IFS=: read name dir port <<<"$a"; ssh -o BatchMode=yes $HOST "bash /tmp/deploy-gate/remote_deploy.sh $name $dir $port 0 --prepare" || { ssh -o BatchMode=yes $HOST 'rm -rf /tmp/deploy-gate'; exit 1; }; done
+    for a in $(selected); do IFS=: read name dir port site <<<"$a"; ssh -o BatchMode=yes $HOST "bash /tmp/deploy-gate/remote_deploy.sh $name $dir $port 0 --prepare" || { ssh -o BatchMode=yes $HOST 'rm -rf /tmp/deploy-gate'; exit 1; }; done
     ssh -o BatchMode=yes $HOST 'rm -rf /tmp/deploy-gate' ;;
   deploy)
     [ -z "$want" ] && { echo "name the app(s) to deploy, e.g.: deploy.sh deploy neet-backend"; exit 2; }
@@ -46,8 +47,8 @@ case $mode in
     git -C "$repo" fetch -q origin; [ "$(git -C "$repo" rev-parse HEAD)" = "$(git -C "$repo" rev-parse origin/Develop)" ] || { echo "This checkout is not at origin/Develop: not deploying."; exit 1; }
     ship_kit
     for a in $(selected); do
-      IFS=: read name dir port <<<"$a"; echo "== $name"
-      ssh -o BatchMode=yes $HOST "bash /tmp/deploy-gate/remote_deploy.sh $name $dir $port ${WATCH:-120}" || { echo "STOPPED at $name; later servers untouched."; ssh -o BatchMode=yes $HOST 'rm -rf /tmp/deploy-gate'; exit 1; }
+      IFS=: read name dir port site <<<"$a"; echo "== $name"
+      ssh -o BatchMode=yes $HOST "bash /tmp/deploy-gate/remote_deploy.sh $name $dir $port ${WATCH:-120} \"\" $site" || { echo "STOPPED at $name; later servers untouched."; ssh -o BatchMode=yes $HOST 'rm -rf /tmp/deploy-gate'; exit 1; }
     done
     ssh -o BatchMode=yes $HOST 'rm -rf /tmp/deploy-gate'; echo "all done" ;;
   *) echo "usage: deploy.sh plan | check [app...] | prepare <app>... | deploy <app>..."; exit 2 ;;
