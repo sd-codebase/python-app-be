@@ -16,7 +16,7 @@ import hmac
 import re
 import time
 from datetime import datetime, timedelta
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -51,12 +51,12 @@ Source = Literal["bank", "pyq"]
 
 # ---------- access ----------
 
-_flag_cache = {"at": 0.0, "on": False}
+_flag_cache = {"at": None, "on": False}  # at=None: not read yet (monotonic() can start near 0)
 _indexes_done = False
 
 
 async def _flag_on(db) -> bool:
-    if time.monotonic() - _flag_cache["at"] < 30:
+    if _flag_cache["at"] is not None and time.monotonic() - _flag_cache["at"] < 30:
         return _flag_cache["on"]
     doc = await db.feature_flags.find_one({"key": "qverify"}, {"_id": 0, "enabled": 1})
     _flag_cache.update(at=time.monotonic(), on=bool(doc and doc.get("enabled")))
@@ -176,7 +176,19 @@ async def papers(request: Request, reviewer: str = Depends(verify_access)):
 @limiter.limit("60/minute")
 async def subjects(request: Request, reviewer: str = Depends(verify_access)):
     db = get_database()
-    out = [s async for s in db.subjects.find({}, {"_id": 0, "id": 1, "name": 1}).sort("name", 1)]
+    subs = [s async for s in db.subjects.find({}, {"_id": 0, "id": 1, "name": 1, "course_id": 1})]
+    course_ids = list({s["course_id"] for s in subs if s.get("course_id")})
+    courses = {c["id"]: c.get("name") or "" async for c in db.courses.find({"id": {"$in": course_ids}}, {"_id": 0, "id": 1, "name": 1})}
+    # A subject name repeats across courses (Std 1-8 has "English" in every standard): label it with its course.
+    counts: Dict[str, int] = {}
+    for s in subs:
+        counts[s["name"]] = counts.get(s["name"], 0) + 1
+    out = []
+    for s in subs:
+        course = courses.get(s.get("course_id") or "", "")
+        label = f"{course} · {s['name']}" if course and counts[s["name"]] > 1 else s["name"]
+        out.append({"id": s["id"], "name": s["name"], "course": course, "label": label})
+    out.sort(key=lambda x: (x["course"], x["name"]))
     return {"data": out, "message": "ok"}
 
 
@@ -243,7 +255,11 @@ async def claim_batch(request: Request, body: BatchRequest, reviewer: str = Depe
         query = {}
         if body.subject_id:
             query["subject_id"] = body.subject_id
-            subj = await db.subjects.find_one({"id": body.subject_id}, {"_id": 0, "name": 1})
+            subj = await db.subjects.find_one({"id": body.subject_id}, {"_id": 0, "name": 1, "course_id": 1})
+            if subj and subj.get("course_id"):
+                crs = await db.courses.find_one({"id": subj["course_id"]}, {"_id": 0, "name": 1})
+                if crs and crs.get("name") and await db.subjects.count_documents({"name": subj["name"]}) > 1:
+                    subj["name"] = f"{crs['name']} · {subj['name']}"
             label = subj.get("name") if subj else None
         last_id = ""
         while len(picked) < BATCH_SIZE:
