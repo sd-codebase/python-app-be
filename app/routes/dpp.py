@@ -37,68 +37,68 @@ def _course() -> str:
     return settings.database_name
 
 
-# Courses whose marks depend on the question type keep the rules below; every other course takes its
-# marks from its Subject Test in set_tests (the data), the same way the time limit comes from data.
-_TYPE_RULED = ("jee-advanced", "jee-mains")
+# Marks come only from the database: the course's active Subject Test in set_tests. There are no marks in
+# this code. Change the marks in the admin panel (Subject Test); attempts already started keep their marks.
 
 
 async def subject_test_marking(db) -> Optional[Dict[str, Any]]:
-    """Marks per question and negative marks of this course's active Subject Test, or None if it has none."""
-    if _course() in _TYPE_RULED:
-        return None
-    st = await db.set_tests.find_one({"test_type": "subject", "is_active": {"$ne": False}}, {"_id": 0, "sections": 1, "marks_per_question": 1, "negative_marks": 1})
+    """The marking sections of this course's active Subject Test, or None when it has no marks."""
+    st = await db.set_tests.find_one(
+        {"test_type": "subject", "is_active": {"$ne": False}},
+        {"_id": 0, "sections": 1, "marks_per_question": 1, "negative_marks": 1, "scoring": 1},
+    )
     if not st:
         return None
-    sec = (st.get("sections") or [{}])[0]
-    mpq = sec.get("marks_per_question", st.get("marks_per_question"))
-    if mpq is None:
-        return None
-    neg = sec.get("negative_marks", st.get("negative_marks")) or 0
-    return {"marks": float(mpq), "negative": float(neg), "scoring": None}
+    sections = []
+    for sec in st.get("sections") or [{}]:
+        mpq = sec.get("marks_per_question", st.get("marks_per_question"))
+        if mpq is None:
+            continue
+        sections.append({
+            "marks": float(mpq),
+            "negative": float(sec.get("negative_marks", st.get("negative_marks")) or 0),
+            "scoring": sec.get("scoring", st.get("scoring")),
+            "is_numerical": bool(sec.get("is_numerical", False)),
+            "question_types": sec.get("question_types") or None,
+        })
+    return {"sections": sections} if sections else None
 
 
-def marking(question: dict, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    if data:
-        return dict(data)
+def _no_marks() -> HTTPException:
+    return HTTPException(status_code=500, detail="This course has no Subject Test marks set")
+
+
+def marking(question: dict, data: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Marks for one question: the Subject Test section it belongs to, picked the same way tests pick
+    section questions (numerical or not, and the section's question types when it lists them)."""
+    if not data:
+        raise _no_marks()
+    sections = data["sections"]
     qtype = question.get("type")
-    course = _course()
-    if course == "jee-advanced":
-        if qtype == "Multiple Correct":
-            return {"marks": 4.0, "negative": 2.0, "scoring": "jee_adv_multi"}
-        if qtype in ("Numerical Types/Integer Types", "Fill in the Blanks"):
-            return {"marks": 4.0, "negative": 0.0, "scoring": None}
-        return {"marks": 3.0, "negative": 1.0, "scoring": None}
-    if course == "jee-mains":
-        if question.get("has_integer_answer"):
-            return {"marks": 4.0, "negative": 0.0, "scoring": None}
-        return {"marks": 4.0, "negative": 1.0, "scoring": None}
-    if course in ("mht-cet-pcm", "mht-cet-pcb"):
-        return {"marks": 1.0, "negative": 0.0, "scoring": None}
-    if course == "police-bharti":
-        # Written exam: 1 mark per question, no negative marking (same as its Subject Test and papers).
-        return {"marks": 1.0, "negative": 0.0, "scoring": None}
-    if course == "mpsc-gs":
-        return {"marks": 2.0, "negative": 0.5, "scoring": None}
-    return {"marks": 4.0, "negative": 1.0, "scoring": None}
+    numeric = bool(question.get("has_integer_answer"))
+    typed = lambda s: not s["question_types"] or qtype in s["question_types"]
+    sec = (
+        next((s for s in sections if s["is_numerical"] == numeric and typed(s)), None)
+        or next((s for s in sections if s["question_types"] and qtype in s["question_types"]), None)
+        or next((s for s in sections if s["is_numerical"] == numeric), None)
+        or sections[0]
+    )
+    return {"marks": sec["marks"], "negative": sec["negative"], "scoring": sec["scoring"]}
 
 
 def _fmt(x: float) -> str:
     return str(int(x)) if float(x).is_integer() else str(x)
 
 
-def marking_text(data: Optional[Dict[str, Any]] = None) -> str:
-    """Marking shown on the "Ready to start" screen, e.g. "+4 / -1"."""
-    if data:
-        neg = data["negative"]
-        return f"+{_fmt(data['marks'])} / " + (f"-{_fmt(neg)}" if neg else "0")
-    course = _course()
-    if course == "jee-advanced":
-        return "+3 / -1 (varies by question type)"
-    if course in ("mht-cet-pcm", "mht-cet-pcb", "police-bharti"):
-        return "+1 / 0"
-    if course == "mpsc-gs":
-        return "+2 / -0.5"
-    return "+4 / -1"
+def marking_text(data: Optional[Dict[str, Any]]) -> str:
+    """Marking shown on the "Ready to start" screen, e.g. "+4 / -1", from the same Subject Test."""
+    if not data:
+        return ""
+    first = data["sections"][0]
+    text = f"+{_fmt(first['marks'])} / " + (f"-{_fmt(first['negative'])}" if first["negative"] else "0")
+    if any((s["marks"], s["negative"]) != (first["marks"], first["negative"]) for s in data["sections"]):
+        text += " (varies by question type)"
+    return text
 
 
 def score_dpp_question(q: dict, user_answer: Optional[str]):
@@ -284,6 +284,8 @@ async def start_set(subject_key: str, request: Request, current_user: dict = Dep
 
     bank = await _bank_questions(db, dpp["question_ids"])
     data_marks = await subject_test_marking(db)
+    if not data_marks:
+        raise _no_marks()
     snapshot = []
     for qid in dpp["question_ids"]:
         q = bank.get(qid)
