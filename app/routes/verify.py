@@ -208,13 +208,26 @@ def _batch_out(b: dict) -> dict:
     }
 
 
-async def _claimed_by_others(db, reviewer: str, source: str) -> set:
-    ids = set()
+async def _claimed_by_others(db, reviewer: str, source: str) -> dict:
+    """question id -> (reviewer, expires_at) for open batches of other reviewers."""
+    ids: dict = {}
     async for b in db.verify_batches.find(
-        {"source": source, "done": False, "expires_at": {"$gt": _now()}, "reviewer": {"$ne": reviewer}}, {"_id": 0, "ids": 1}
+        {"source": source, "done": False, "expires_at": {"$gt": _now()}, "reviewer": {"$ne": reviewer}},
+        {"_id": 0, "ids": 1, "reviewer": 1, "expires_at": 1},
     ):
-        ids.update(b["ids"])
+        for i in b["ids"]:
+            ids[i] = (b.get("reviewer"), b["expires_at"])
     return ids
+
+
+def _reserved_info(taken: dict, free_ids: List[str]) -> Optional[dict]:
+    """Who holds the unreviewed questions we could not hand out."""
+    held = [taken[i] for i in free_ids if i in taken]
+    if not held:
+        return None
+    by = sorted({r for r, _ in held if r})
+    until = max(e for _, e in held)
+    return {"count": len(held), "by": by, "until": until.isoformat() + "Z"}
 
 
 async def _reviewed_among(db, source: str, ids: List[str]) -> set:
@@ -250,7 +263,8 @@ async def claim_batch(request: Request, body: BatchRequest, reviewer: str = Depe
         label = paper.get("title")
         all_ids = [q["id"] async for q in db.pyq_questions.find({"paper_id": body.paper_id}, {"_id": 0, "id": 1}).sort("q_no", 1)]
         reviewed = await _reviewed_among(db, "pyq", all_ids)
-        picked = [i for i in all_ids if i not in reviewed and i not in taken][:BATCH_SIZE]
+        unreviewed = [i for i in all_ids if i not in reviewed]
+        picked = [i for i in unreviewed if i not in taken][:BATCH_SIZE]
     else:
         query = {}
         if body.subject_id:
@@ -261,6 +275,7 @@ async def claim_batch(request: Request, body: BatchRequest, reviewer: str = Depe
                 if crs and crs.get("name") and await db.subjects.count_documents({"name": subj["name"]}) > 1:
                     subj["name"] = f"{crs['name']} · {subj['name']}"
             label = subj.get("name") if subj else None
+        unreviewed = []
         last_id = ""
         while len(picked) < BATCH_SIZE:
             chunk = [q["id"] async for q in db.questions.find(
@@ -269,12 +284,17 @@ async def claim_batch(request: Request, body: BatchRequest, reviewer: str = Depe
                 break
             last_id = chunk[-1]
             reviewed = await _reviewed_among(db, "bank", chunk)
-            picked += [i for i in chunk if i not in reviewed and i not in taken]
+            fresh = [i for i in chunk if i not in reviewed]
+            unreviewed += [i for i in fresh if i in taken]
+            picked += [i for i in fresh if i not in taken]
         picked = picked[:BATCH_SIZE]
         label = label or "Question bank"
 
     if not picked:
-        return {"data": None, "message": "Nothing left to review here"}
+        reserved = _reserved_info(taken, unreviewed)
+        if reserved:
+            return {"data": None, "message": "The rest is reserved by other reviewers", "reserved": reserved}
+        return {"data": None, "message": "Everything here is reviewed"}
     now = _now()
     batch = {
         "id": str(uuid4()), "reviewer": reviewer, "source": body.source, "paper_id": body.paper_id,
