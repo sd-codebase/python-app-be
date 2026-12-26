@@ -1,3 +1,4 @@
+import asyncio
 import re
 from datetime import datetime, timedelta
 from uuid import uuid4
@@ -24,12 +25,14 @@ from app.models.user import (
 from app.utils.security import create_access_token
 from app.utils.otp import generate_otp, get_otp_expiry, is_otp_valid
 from app.utils.whatsapp import send_whatsapp_otp
+from app.utils.sms import load_sms_config, send_sms_otp
 from app.dependencies import get_current_active_user, security
 from app.config import settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 MAX_OTP_TRIES = 5
+SMS_GAP_SECONDS = 60  # at most one SMS per number per minute (each SMS costs money)
 
 
 async def count_otp_try(db, query: dict) -> int:
@@ -103,17 +106,41 @@ async def send_otp(request: Request, data: SendWhatsAppOTPRequest):
     # Skip sending OTP for demo account
     is_demo = settings.demo_whatsapp_number and phone == settings.demo_whatsapp_number
     if not is_demo:
-        sent = await send_whatsapp_otp(full_phone, otp)
-        if not sent:
+        user = existing_user or user_doc
+        use_sms = await sms_allowed(db, user, phone, now)
+        if use_sms:
+            sms_config = await load_sms_config(db)
+            sent_wa, sent_sms = await asyncio.gather(send_whatsapp_otp(full_phone, otp), send_sms_otp(phone, otp, sms_config))
+        else:
+            sent_wa, sent_sms = await send_whatsapp_otp(full_phone, otp), False
+        if not (sent_wa or sent_sms):
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Failed to send OTP. Please try again."
             )
+        if sent_sms and not sent_wa:
+            return {"data": None, "message": "OTP sent by SMS"}
 
     return {
         "data": None,
         "message": "OTP sent to WhatsApp"
     }
+
+
+async def sms_allowed(db, user: dict, phone: str, now: datetime) -> bool:
+    """SMS goes out only when the `sms_otp` flag (admin dashboard) is on for this user,
+    and at most once per SMS_GAP_SECONDS per number. The gap is claimed in one atomic step."""
+    from app.routes.feature_flags import flag_on
+    if not await flag_on(db, "sms_otp", user):
+        return False
+    claimed = await db.users.update_one(
+        {"whatsapp_number": phone, "$or": [
+            {"sms_otp_sent_at": None},
+            {"sms_otp_sent_at": {"$lt": now - timedelta(seconds=SMS_GAP_SECONDS)}},
+        ]},
+        {"$set": {"sms_otp_sent_at": now}},
+    )
+    return claimed.modified_count == 1
 
 
 @router.post("/verify-whatsapp-otp", response_model=APIResponse[VerifyWhatsAppOTPResponse])

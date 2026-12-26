@@ -127,11 +127,19 @@ def resolve_value(setting: Dict[str, Any], user_id: Optional[str], version: Opti
     return setting.get("value")
 
 
+SERVER_ONLY_PREFIX = "server_"
+
+
+def server_only(doc: Dict[str, Any]) -> bool:
+    """Settings named server_* (API keys and the like) are read by the backend only, never sent to the apps."""
+    return str(doc.get("key", "")).startswith(SERVER_ONLY_PREFIX)
+
+
 def evaluate_all(flags, user_id: Optional[str], version: Optional[str], platform: Optional[str]) -> Dict[str, bool]:
     """{key: on/off} for every on/off flag. The app gets only this, never the rules."""
-    return {f["key"]: is_flag_on(f, user_id, version, platform) for f in flags if f.get("key") and not is_value_setting(f)}
+    return {f["key"]: is_flag_on(f, user_id, version, platform) for f in flags if f.get("key") and not is_value_setting(f) and not server_only(f)}
 
 
 def evaluate_values(settings, user_id: Optional[str], version: Optional[str], platform: Optional[str]) -> Dict[str, Any]:
     """{key: value} for every typed setting (number, text or JSON)."""
-    return {d["key"]: resolve_value(d, user_id, version, platform) for d in settings if d.get("key") and is_value_setting(d)}
+    return {d["key"]: resolve_value(d, user_id, version, platform) for d in settings if d.get("key") and is_value_setting(d) and not server_only(d)}
