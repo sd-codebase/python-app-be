@@ -52,6 +52,8 @@ def main():
             why = "server error"
         elif status in (401, 403) and any(r.match(path) for r in public.get(method, [])):
             why = "refused a route that is meant to be public"
+        elif status == 404 and path.startswith("/api/verify/"):
+            why = None  # QVerify answers 404 on purpose where it is switched off
         elif status == 404 and not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}", path):
             why = "app asked for something that does not exist"
         if why:
