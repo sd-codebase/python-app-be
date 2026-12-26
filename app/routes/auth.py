@@ -400,6 +400,7 @@ async def update_name(
 
 @router.get("/me", response_model=APIResponse[UserResponse])
 async def get_me(
+    request: Request,
     version: Optional[str] = Query(None, max_length=20),
     platform: Optional[str] = Query(None, max_length=10),
     current_user: dict = Depends(get_current_active_user),
@@ -415,6 +416,14 @@ async def get_me(
     ads_cooling_period_minutes = app_metadata.get("ads_cooling_period_minutes", 10) if app_metadata else 10
     # Settings (feature_flags collection) win over the old app_metadata values when they exist
     ads_disabled = await effective_flag(db, "ads_disabled", ads_disabled, current_user, version, platform)
+    # ads_android_only: ads only in the Android app (e.g. while the iOS app is in App Review). Android is the app's
+    # X-App-Platform header or, for older builds that don't send it, the okhttp User-Agent. iOS, web and anything
+    # unknown get no ads.
+    if not ads_disabled and app_metadata and app_metadata.get("ads_android_only"):
+        ua = request.headers.get("user-agent", "").lower()
+        p = (request.headers.get("x-app-platform") or platform or "").lower()
+        if not (p == "android" or (not p and "okhttp" in ua)):
+            ads_disabled = True
     ads_cooling_period_minutes = await get_setting(db, "ads_cooling_period_minutes", ads_cooling_period_minutes, current_user, version, platform)
     exam_year = await get_setting(db, "exam_year", exam_year, current_user, version, platform)
 
