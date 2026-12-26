@@ -22,10 +22,15 @@ MUST_WORK_WITH_TOKEN = ["/api/auth/me", "/api/set-tests", "/api/pyq/papers", "/a
                         "/api/user-tests", "/api/predefined-tests", "/api/support/unread"]
 
 
+STUDENT_ID = None  # Std 1-8: the app sends the active user of the account in X-Student-Id
+
+
 def call(base, path, token=None, body=None, method=None):
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
+        if STUDENT_ID:
+            headers["X-Student-Id"] = STUDENT_ID
     request = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode(),
                                      headers=headers, method=method or ("GET" if body is None else "POST"))
     try:
@@ -81,6 +86,16 @@ def pool_checks(base, env, token, expect):
         call(base, f"/api/user-tests/{tid}", token, method="DELETE")
 
 
+def pick_student(base, token):
+    """Std 1-8 accounts with users set up: act as the first user, like the app does. Other apps answer non-200 here."""
+    global STUDENT_ID
+    status, data = call(base, "/api/students", token)
+    info = ((data or {}).get("data") or {}) if status == 200 else {}
+    if info.get("setup_done") and info.get("students"):
+        STUDENT_ID = info["students"][0]["id"]
+        print("  note: Std 1-8 account, checks run as its first user (X-Student-Id)")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--base", required=True)
@@ -112,6 +127,7 @@ def main():
     token = ((data or {}).get("data") or {}).get("access_token") if status == 200 else None
     expect("demo sign-in", status, lambda s: s == 200 and token)
     if token:
+        pick_student(a.base, token)
         for path in MUST_WORK_WITH_TOKEN:
             expect(f"{path} with login", call(a.base, path, token)[0], lambda s: s == 200)
         for key, level in baseline.items():
