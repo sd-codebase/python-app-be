@@ -64,6 +64,7 @@ class Env:
 
     def flag(self, on=True):
         run(self.db.feature_flags.update_one({"key": "subscriptions"}, {"$set": {"key": "subscriptions", "enabled": on}}, upsert=True))
+        run(self.db.feature_flags.update_one({"key": "payments"}, {"$set": {"key": "payments", "enabled": on}}, upsert=True))
 
     def setting(self, key, typ, value):
         run(self.db.feature_flags.insert_one({"key": key, "type": typ, "value": value}))
@@ -162,6 +163,17 @@ def test_flag_off_everything_as_before(env):
     flags = env.client.get("/api/features/me").json()["data"]
     assert set(flags) == {"flags", "settings"}
     run(su.require_pro(env.db, env.user(), req()))  # no raise
+
+
+def test_subscriptions_on_but_payments_off_keeps_current_flow(env):
+    """Owner rule: until the payments switch is on, nothing changes even if `subscriptions` is on."""
+    env.add_user()
+    env.flag()
+    run(env.db.feature_flags.update_one({"key": "payments"}, {"$set": {"enabled": False}}))
+    assert env.client.get("/api/subscriptions/me").json()["data"] == {"enabled": False}
+    me = env.client.get("/api/auth/me").json()["data"]
+    assert "pro" not in me
+    run(su.require_pro(env.db, env.user(), req()))  # no raise: tests and reviews stay open
 
 
 def test_flag_on_auth_and_features_me_carry_pro(env):
