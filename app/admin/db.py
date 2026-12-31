@@ -84,6 +84,11 @@ def any_edit_db(app: str):
     return _editor()[ALL_APPS[app][1]]
 
 
+def partners_db():
+    """The partners portal database (partners, codes, sales, seats). Read and written with the editing connection."""
+    return _editor()[settings.admin_partners_database_name]
+
+
 def use_for_editing(app: str) -> None:
     _bound.set(edit_db(app))
 

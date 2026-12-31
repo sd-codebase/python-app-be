@@ -13,6 +13,8 @@ class AdminSettings(BaseSettings):
     admin_jwt_secret: str
     admin_mongodb_edit_url: str = ""
     admin_database_name: str = "admin_panel"
+    # the partners portal database, on the editing connection (admin_mongodb_edit_url)
+    admin_partners_database_name: str = "partners"
     admin_allowed_origins: str = "http://localhost:3051"
 
     notification_mode: str = "development"
