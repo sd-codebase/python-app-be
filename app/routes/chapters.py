@@ -10,14 +10,7 @@ from app.utils.study_pages import study_page_url, study_page_urls
 router = APIRouter(prefix="/chapters", tags=["chapters"])
 
 
-@router.get("/", response_model=APIResponse[List[Chapter]])
-async def get_chapters(
-    skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=1000),
-    subject_id: Optional[str] = None,
-    is_active: Optional[bool] = None,
-):
-    db = get_database()
+def chapter_list_query(subject_id: Optional[str], is_active: Optional[bool], school: bool, for_study: bool) -> dict:
     query = {}
     if subject_id:
         query["subject_id"] = subject_id
@@ -25,10 +18,24 @@ async def get_chapters(
         query["is_active"] = is_active
     else:
         query["is_active"] = {"$ne": False}  # hidden chapters are not shown to students
-    if is_school():
-        # Chapters with no chapter test (study material only, or too few questions) are left out of the list
+    if school and not for_study:
+        # Chapters with no chapter test (study material only, or too few questions) are left out of the list.
+        # Self study (for_study=true) keeps them: they can still have a self-study page.
         query["study_material_only"] = {"$ne": True}
         query["skip_chapter_test"] = {"$ne": True}
+    return query
+
+
+@router.get("/", response_model=APIResponse[List[Chapter]])
+async def get_chapters(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=1000),
+    subject_id: Optional[str] = None,
+    is_active: Optional[bool] = None,
+    for_study: bool = False,
+):
+    db = get_database()
+    query = chapter_list_query(subject_id, is_active, is_school(), for_study)
 
     cursor = db.chapters.find(query).sort("order_num", 1).skip(skip).limit(limit)
     chapters = await cursor.to_list(length=limit)
