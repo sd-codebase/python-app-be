@@ -48,7 +48,10 @@ def account_id(user: dict) -> str:
 async def subs_on(db, user: Optional[dict], request: Optional[Request] = None) -> bool:
     from app.routes.feature_flags import flag_on
     v, p = target(request)
-    return await flag_on(db, FLAG, {"id": account_id(user)} if user and user.get("id") else None, v, p)
+    u = {"id": account_id(user)} if user and user.get("id") else None
+    # Owner rule (2027-01-01): the Pro flow starts only when BOTH `payments` and `subscriptions` are on; until then
+    # the current flow (watch an ad, then test/review) stays exactly as it is.
+    return await flag_on(db, "payments", u, v, p) and await flag_on(db, FLAG, u, v, p)
 
 
 def is_pro(user: Optional[dict], now: Optional[datetime] = None) -> bool:
