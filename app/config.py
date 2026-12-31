@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     # Shared messages end with <share_link_base>/<app>, the website page that opens the right store
     share_link_base: str = "https://entrancemocktest.in/get"
 
+    # School apps: self-study pages are served from <selfstudy_base_url>/<page_id>
+    selfstudy_base_url: str = "https://selfstudy.entrancemocktest.in"
+
     # Migration
     app_for: str = "jee-mains"
 
