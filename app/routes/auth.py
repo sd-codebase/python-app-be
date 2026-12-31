@@ -53,6 +53,29 @@ async def cancel_otp(db, query: dict):
     )
 
 
+def new_user_doc(phone: str, now: datetime, otp: Optional[str] = None, otp_expiry: Optional[datetime] = None) -> dict:
+    """The user document sign-up creates (unverified until the OTP and the name are given). The partners portal's
+    register-pro (app/routes/subscriptions.py) creates users from this same document."""
+    return {
+        "id": str(uuid4()),
+        "full_name": "User",
+        "email": f"wa_{phone}@whatsapp.local",
+        "password_hash": None,
+        "role": UserRole.USER,
+        "user_type": "regular",
+        "plan": "Free",
+        "is_active": False,
+        "is_verified": False,
+        "whatsapp_number": phone,
+        "country_code": "91",
+        "otp_code": otp,
+        "otp_expiry": otp_expiry,
+        "otp_attempts": 0,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
 @router.post("/send-whatsapp-otp", response_model=APIResponse)
 @limiter.limit("3/minute")
 async def send_otp(request: Request, data: SendWhatsAppOTPRequest):
@@ -82,25 +105,7 @@ async def send_otp(request: Request, data: SendWhatsAppOTPRequest):
         )
     else:
         # Create new unverified user
-        user_id = str(uuid4())
-        user_doc = {
-            "id": user_id,
-            "full_name": "User",
-            "email": f"wa_{phone}@whatsapp.local",
-            "password_hash": None,
-            "role": UserRole.USER,
-            "user_type": "regular",
-            "plan": "Free",
-            "is_active": False,
-            "is_verified": False,
-            "whatsapp_number": phone,
-            "country_code": "91",
-            "otp_code": otp,
-            "otp_expiry": get_otp_expiry(),
-            "otp_attempts": 0,
-            "created_at": now,
-            "updated_at": now,
-        }
+        user_doc = new_user_doc(phone, now, otp, get_otp_expiry())
         await db.users.insert_one(user_doc)
 
     # Skip sending OTP for demo account
@@ -425,7 +430,7 @@ async def update_name(
     }
 
 
-@router.get("/me", response_model=APIResponse[UserResponse])
+@router.get("/me", response_model=APIResponse[UserResponse], response_model_exclude_unset=True)
 async def get_me(
     request: Request,
     version: Optional[str] = Query(None, max_length=20),
@@ -462,8 +467,12 @@ async def get_me(
     created_at = current_user.get("created_at")
     plan_expiry = created_at + timedelta(days=91) if created_at else None
 
+    from app.utils.subscriptions import pro_fields
+    pro = await pro_fields(db, current_user, request)  # {} while the `subscriptions` flag is off
+
     return {
         "data": {
+            **pro,
             "id": current_user["id"],
             "full_name": current_user["full_name"],
             "email": current_user["email"],

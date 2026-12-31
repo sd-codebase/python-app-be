@@ -6,7 +6,7 @@ The older public `/public/app-features` endpoint is untouched.
 """
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.database import get_database
 from app.dependencies import get_current_active_user
@@ -44,6 +44,7 @@ async def flag_on(db, key: str, user: Optional[dict], version: Optional[str] = N
 
 @router.get("/me", response_model=APIResponse[Dict[str, Any]])
 async def my_flags(
+    request: Request,
     version: Optional[str] = Query(None, max_length=20),
     platform: Optional[str] = Query(None, max_length=10),
     current_user: dict = Depends(get_current_active_user),
@@ -51,7 +52,10 @@ async def my_flags(
     db = get_database()
     flags = [f async for f in db.feature_flags.find({}, {"_id": 0})]
     uid = current_user["id"]
-    return APIResponse(message="OK", data={
+    data = {
         "flags": evaluate_all(flags, uid, version, platform),
         "settings": evaluate_values(flags, uid, version, platform),
-    })
+    }
+    from app.utils.subscriptions import pro_fields
+    data.update(await pro_fields(db, current_user, request))  # pro, pro_until only while `subscriptions` is on
+    return APIResponse(message="OK", data=data)

@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     phonepe_webhook_password: str = ""
     web_app_url: str = ""  # where PhonePe sends the student back, e.g. https://entrancemocktest.in/neet/
 
+    # Subscriptions (flag `subscriptions`). Partners service (codes, sales): empty URL = every partner code is invalid.
+    partners_api_url: str = ""  # e.g. http://127.0.0.1:8071 (calls <url>/internal/codes/check and <url>/internal/sales)
+    partners_internal_key: str = ""  # sent as X-Internal-Key
+    portal_api_key: str = ""  # the partners service sends it as X-Portal-Key to /api/portal/*; empty = portal API refuses all calls
+
     # OTP Settings
     otp_expire_minutes: int = 10
 

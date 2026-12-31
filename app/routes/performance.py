@@ -17,6 +17,7 @@ from app.utils import perf_v2
 from app.utils import performance as perf
 from app.utils.rate_limiter import limiter
 from app.utils.security import create_access_token
+from app.utils.subscriptions import require_pro
 
 router = APIRouter(prefix="/performance", tags=["performance"])
 
@@ -31,6 +32,7 @@ async def my_performance(request: Request, view: str = "", current_user: dict = 
     platform = (request.headers.get("x-app-platform") or "").lower() or None
     if not await flag_on(db, "performance_dashboard", current_user, version, platform):
         return APIResponse(message="OK", data={"enabled": False})
+    await require_pro(db, current_user, request)  # flag `subscriptions`: 403 pro_required for non-Pro users
 
     needed = await get_setting(db, "performance_unlock_mocks", perf.NEEDED_MOCKS_DEFAULT, current_user, version, platform)
     rules = await _rules(db, current_user, version, platform)
@@ -132,6 +134,7 @@ async def my_mistakes(request: Request, status: str = "open", current_user: dict
     db = get_database()
     if not await flag_on(db, "performance_dashboard", current_user, request.headers.get("x-app-version"), (request.headers.get("x-app-platform") or "").lower() or None):
         raise HTTPException(status_code=403, detail="Not available yet.")
+    await require_pro(db, current_user, request)  # flag `subscriptions`: 403 pro_required for non-Pro users
     q = {"user_id": current_user["id"], "status": "resolved" if status == "resolved" else "open"}
     docs = [d async for d in db.user_mistakes.find(q, {"_id": 0}).sort("wrong_at", -1).limit(200)]
     qids = [d["question_id"] for d in docs]
@@ -198,6 +201,7 @@ async def start_practice(request: Request, body: PracticeBody, current_user: dic
     platform = (request.headers.get("x-app-platform") or "").lower() or None
     if not await flag_on(db, "performance_dashboard", current_user, version, platform):
         raise HTTPException(status_code=403, detail="Not available yet.")
+    await require_pro(db, current_user, request)  # flag `subscriptions`: 403 pro_required for non-Pro users
     title, count, minutes = PRACTICE[body.kind]
     fields = {"_id": 0, "id": 1, "answer": 1, "has_integer_answer": 1, "type": 1, "level": 1, "chapter_id": 1}
     if body.kind == "retry":
@@ -349,6 +353,7 @@ async def attempt_lost_marks(request: Request, attempt_id: str, current_user: di
     db = get_database()
     if not await flag_on(db, "performance_dashboard", current_user, request.headers.get("x-app-version"), (request.headers.get("x-app-platform") or "").lower() or None):
         raise HTTPException(status_code=403, detail="Not available yet.")
+    await require_pro(db, current_user, request)  # flag `subscriptions`: 403 pro_required for non-Pro users
     a = await db.test_attempts.find_one({"id": attempt_id, "user_id": current_user["id"]}, {"_id": 0})
     if not a:
         raise HTTPException(status_code=404, detail="Attempt not found")

@@ -337,6 +337,9 @@ async def get_attempt_detail(
     # Review is paid (server check, behind the review_gate flag): `?for=review` is refused until paid; other
     # screens (result, analysis) get the same data without the answer key.
     results_out = attempt["questions"]
+    if for_ == "review":  # flag `subscriptions`: reviewing a (non-DPT) test needs Pro
+        from app.utils.subscriptions import require_pro
+        await require_pro(db, current_user, request)
     if await review_locked(db, current_user, request, attempt.get("test_type"), attempt_id):
         if for_ == "review":
             raise review_not_paid()

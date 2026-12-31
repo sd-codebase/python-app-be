@@ -23,6 +23,7 @@ from app.models.response import APIResponse
 from app.utils.pyq_scoring import score_attempt
 from app.utils.rate_limiter import limiter
 from app.utils.school import is_school
+from app.utils.subscriptions import require_pro
 from app.utils.time_check import clamp_time_taken
 from app.utils.unfinished_limit import ensure_can_start_new
 
@@ -248,6 +249,7 @@ async def start_attempt(slug: str, request: Request, current_user: dict = Depend
     a new one is refused while the user has MAX_UNFINISHED unfinished tests/papers."""
     db = get_database()
     paper = await _published_paper(db, slug)
+    await require_pro(db, current_user, request)  # flag `subscriptions`: 403 pro_required for non-Pro users
 
     ongoing = await db.pyq_attempts.find_one({"user_id": current_user["id"], "paper_id": paper["id"], "status": "in_progress"}, {"_id": 0})
     if ongoing:
@@ -396,6 +398,7 @@ async def review_attempt(attempt_id: str, request: Request, current_user: dict =
     attempt = await _own_attempt(db, attempt_id, current_user)
     if attempt["status"] != "submitted":
         raise HTTPException(status_code=400, detail="This attempt has not been submitted")
+    await require_pro(db, current_user, request)  # flag `subscriptions`: 403 pro_required for non-Pro users
     if await review_locked(db, current_user, request, "pyq", attempt_id):
         raise review_not_paid()
     questions = {q["id"]: q for q in await _paper_questions(db, attempt["paper_id"])}

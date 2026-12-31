@@ -107,6 +107,9 @@ class UserResponse(BaseModel):
     ads_cooling_period_minutes: int = 10
     whatsapp_number: Optional[str] = None
     country_code: Optional[str] = None
+    # Only sent while the `subscriptions` flag is on for the user (the route excludes unset fields)
+    pro: Optional[bool] = None
+    pro_until: Optional[str] = None
 
 
 # Admin User Management Models

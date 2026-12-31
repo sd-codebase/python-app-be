@@ -289,6 +289,14 @@ async def razorpay_webhook(request: Request):
         return {"ok": True}
     order = await db.web_orders.find_one({"razorpay_order_id": ent.get("order_id"), "gateway": "razorpay"}, {"_id": 0})
     if not order:
+        # Pro subscription orders (collection sub_orders, app/routes/subscriptions.py)
+        from app.routes.subscriptions import settle_from_webhook
+        try:
+            if ent.get("order_id") and ent.get("id") and await settle_from_webhook(db, ent["order_id"], ent["id"]):
+                return {"ok": True}
+        except Exception as e:
+            await pu.log_event(db, "error", "razorpay", None, ent.get("id"), None, repr(e)[:300])
+            raise HTTPException(status_code=500, detail="Try again")
         await pu.log_event(db, "webhook_ignored", "razorpay", None, ent.get("id"), None, "no matching order")
         return {"ok": True}
     _, free = await _packs(db, {}, None)

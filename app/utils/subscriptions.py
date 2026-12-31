@@ -1,0 +1,249 @@
+"""Pro subscriptions: who is Pro, the one idempotent way Pro days are granted, and the partners-service client.
+
+Everything is behind the flag `subscriptions` (default OFF). With the flag off nothing here changes what users see.
+
+collection subscriptions: {id, user_id, plan_id (m1|m3|m6|y1|trial|seat|admin), days, source (play|web|seat|trial|admin),
+  txn_id (unique, sparse), amount (rupees), code, partner_id, start, end, status (pending|active), created_at}
+users: pro_until (naive UTC datetime), trial_used_at, offer_dismissed_at, sub_applied [subscription ids already added to
+  pro_until; makes a retried grant add its days only once].
+Pro = pro_until > now. Every grant extends from max(now, pro_until).
+"""
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional
+from uuid import uuid4
+
+import httpx
+from fastapi import HTTPException, Request
+from pymongo.errors import DuplicateKeyError
+
+from app.config import settings
+from app.utils import sub_plans as sp
+
+FLAG = "subscriptions"
+PARTNERS_TIMEOUT = 8.0
+
+
+class GrantError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+def target(request: Optional[Request]):
+    """(app version, platform) from the app's headers, like app.routes.credits._target; the ?version=&platform= query
+    (used by /auth/me and /features/me) when the headers are missing."""
+    if request is None:
+        return None, None
+    q = request.query_params
+    version = request.headers.get("x-app-version") or q.get("version")
+    platform = (request.headers.get("x-app-platform") or q.get("platform") or "").lower() or None
+    return version, platform
+
+
+def account_id(user: dict) -> str:
+    """Pro belongs to the signed-in account (Std 1-8: not to one of its users)."""
+    return user.get("account_id") or user["id"]
+
+
+async def subs_on(db, user: Optional[dict], request: Optional[Request] = None) -> bool:
+    from app.routes.feature_flags import flag_on
+    v, p = target(request)
+    return await flag_on(db, FLAG, {"id": account_id(user)} if user and user.get("id") else None, v, p)
+
+
+def is_pro(user: Optional[dict], now: Optional[datetime] = None) -> bool:
+    until = (user or {}).get("pro_until")
+    return isinstance(until, datetime) and until > (now or datetime.utcnow())
+
+
+def iso(dt: Optional[datetime]) -> Optional[str]:
+    return dt.replace(microsecond=0).isoformat() + "Z" if isinstance(dt, datetime) else None
+
+
+async def require_pro(db, user: dict, request: Optional[Request]) -> None:
+    """Gate for Pro-only actions. Does nothing while the flag is off for the user; otherwise a non-Pro user gets
+    HTTP 403 {code: pro_required}."""
+    if not await subs_on(db, user, request):
+        return
+    if is_pro(user):
+        return
+    raise HTTPException(status_code=403, detail={"code": "pro_required", "message": "This needs Pro."})
+
+
+async def pro_fields(db, user: dict, request: Optional[Request]) -> Dict[str, Any]:
+    """{pro, pro_until} for /auth/me and /features/me; empty while the flag is off (so those answers stay as they were)."""
+    if not await subs_on(db, user, request):
+        return {}
+    return {"pro": is_pro(user), "pro_until": iso(user.get("pro_until"))}
+
+
+async def load_config(db, user: Optional[dict], request: Optional[Request]) -> Dict[str, Any]:
+    """Plans and trial/early-bird settings for this app (admin settings over the tier defaults)."""
+    from app.routes.feature_flags import get_setting
+    v, p = target(request)
+    u = {"id": account_id(user)} if user and user.get("id") else None
+    plans = sp.merge_plans(await get_setting(db, "sub_plans", None, u, v, p), settings.app_for)
+    until = await get_setting(db, "sub_early_bird_until", sp.DEFAULT_EARLY_BIRD_UNTIL, u, v, p)
+    early = sp.early_bird_active(until)
+    days_early = await get_setting(db, "sub_trial_days_early", sp.DEFAULT_TRIAL_DAYS_EARLY, u, v, p)
+    days_late = await get_setting(db, "sub_trial_days", sp.DEFAULT_TRIAL_DAYS, u, v, p)
+    trial_days = days_early if early else days_late
+    try:
+        trial_days = max(0, int(trial_days))
+    except (TypeError, ValueError):
+        trial_days = sp.DEFAULT_TRIAL_DAYS_EARLY if early else sp.DEFAULT_TRIAL_DAYS
+    return {"plans": plans, "early": early, "early_until": iso(sp.parse_until(until)) if early else None, "trial_days": trial_days}
+
+
+def early_bird_block(conf: Dict[str, Any]) -> Dict[str, Any]:
+    y1 = sp.plan_by_id(conf["plans"], "y1")
+    return {"active": conf["early"], "until": conf["early_until"], "y1_price": sp.sell_price(y1, conf["early"]) if y1 else None}
+
+
+_indexed_dbs: set = set()
+
+
+async def ensure_indexes(db) -> None:
+    key = id(db)
+    if key in _indexed_dbs:
+        return
+    await db.subscriptions.create_index("txn_id", unique=True, sparse=True)
+    await db.subscriptions.create_index([("user_id", 1), ("created_at", -1)])
+    await db.sub_orders.create_index("merchant_order_id", unique=True)
+    await db.sub_orders.create_index("razorpay_order_id", sparse=True)
+    _indexed_dbs.add(key)
+
+
+async def grant(db, user_id: str, plan_id: str, days: int, source: str, txn_id: Optional[str] = None, amount: int = 0,
+                code: Optional[str] = None, partner_id: Optional[str] = None) -> Dict[str, Any]:
+    """Add `days` of Pro once per txn_id. Returns {already, start, end, pro_until}.
+    A txn_id already granted to another user raises GrantError(already_used). A crash half-way is healed by retrying:
+    the record is written first (pending), the user's pro_until is moved once (guarded by sub_applied), then the record is
+    marked active with its real start and end."""
+    await ensure_indexes(db)
+    now = datetime.utcnow()
+    doc = {"id": str(uuid4()), "user_id": user_id, "plan_id": plan_id, "days": int(days), "source": source, "amount": int(amount or 0),
+           "status": "pending", "created_at": now}
+    if txn_id:
+        doc["txn_id"] = txn_id
+    if code:
+        doc["code"] = code
+    if partner_id:
+        doc["partner_id"] = partner_id
+    try:
+        await db.subscriptions.insert_one(doc)
+    except DuplicateKeyError:
+        prev = await db.subscriptions.find_one({"txn_id": txn_id}, {"_id": 0})
+        if not prev or prev["user_id"] != user_id:
+            raise GrantError("already_used", "This purchase belongs to a different account.")
+        if prev.get("status") == "active":
+            user = await db.users.find_one({"id": user_id}, {"_id": 0, "pro_until": 1}) or {}
+            return {"already": True, "start": prev.get("start"), "end": prev.get("end"), "pro_until": user.get("pro_until"), "subscription": prev}
+        doc = prev  # pending from an earlier, interrupted call: finish it
+
+    start = end = None
+    for _ in range(10):
+        user = await db.users.find_one({"id": user_id}, {"_id": 0, "pro_until": 1, "sub_applied": 1})
+        if user is None:
+            raise GrantError("no_user", "User not found.")
+        if doc["id"] in (user.get("sub_applied") or []):
+            # days were added already; read back what they were
+            end = user.get("pro_until")
+            start = end - timedelta(days=doc["days"]) if end else now
+            break
+        current = user.get("pro_until")
+        start = current if isinstance(current, datetime) and current > now else now
+        end = start + timedelta(days=doc["days"])
+        res = await db.users.update_one(
+            {"id": user_id, "pro_until": current, "sub_applied": {"$ne": doc["id"]}},
+            {"$set": {"pro_until": end, "updated_at": now}, "$push": {"sub_applied": doc["id"]}},
+        )
+        if res.modified_count == 1:
+            break
+    else:
+        raise GrantError("busy", "Please try again.")
+    await db.subscriptions.update_one({"id": doc["id"]}, {"$set": {"status": "active", "start": start, "end": end}})
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "pro_until": 1}) or {}
+    return {"already": False, "start": start, "end": end, "pro_until": user.get("pro_until"), "subscription": {**doc, "start": start, "end": end, "status": "active"}}
+
+
+async def history(db, user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+    rows = db.subscriptions.find({"user_id": user_id, "status": "active"}, {"_id": 0}).sort("created_at", -1).limit(limit)
+    return [{"plan_id": r["plan_id"], "source": r["source"], "start": iso(r.get("start")), "end": iso(r.get("end")), "amount": r.get("amount", 0)}
+            async for r in rows]
+
+
+async def current_source(db, user: dict) -> Optional[str]:
+    """Source of the grant that runs last (the one whose end is pro_until), only while Pro."""
+    if not is_pro(user):
+        return None
+    row = await db.subscriptions.find_one({"user_id": account_id(user), "status": "active", "end": user.get("pro_until")}, {"_id": 0, "source": 1})
+    if row:
+        return row["source"]
+    rows = [r async for r in db.subscriptions.find({"user_id": account_id(user), "status": "active"}, {"_id": 0, "source": 1}).sort("created_at", -1).limit(1)]
+    return rows[0]["source"] if rows else None
+
+
+# ---- partners service (server-to-server) ------------------------------------------------------------------------
+def client_ip(request: Optional[Request]) -> Optional[str]:
+    """The student's IP as nginx passes it (X-Forwarded-For first hop, X-Real-IP), else the socket address."""
+    if request is None:
+        return None
+    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    return fwd or request.headers.get("x-real-ip") or (request.client.host if request.client else None)
+
+
+def _partners_headers() -> Dict[str, str]:
+    return {"X-Internal-Key": settings.partners_internal_key}
+
+
+def _unwrap(body: Any) -> Dict[str, Any]:
+    """The partners service answers a plain object; {data: {..}, message} is accepted too."""
+    if isinstance(body, dict) and isinstance(body.get("data"), dict):
+        return body["data"]
+    return body if isinstance(body, dict) else {}
+
+
+async def partners_check_code(code: str, plans: Optional[List[Dict[str, Any]]] = None, client_ip: Optional[str] = None) -> Dict[str, Any]:
+    """Ask the partners service about a code for THIS app. Returns {valid: true, plan_id, partner_id, ...} or
+    {valid: false, reason}. No PARTNERS_API_URL set = every code is invalid. Errors and timeouts: reason `unavailable`."""
+    if not settings.partners_api_url:
+        return {"valid": False, "reason": "invalid"}
+    url = settings.partners_api_url.rstrip("/") + "/api/internal/codes/check"
+    try:
+        async with httpx.AsyncClient(timeout=PARTNERS_TIMEOUT) as c:
+            payload = {"code": code, "app_for": settings.app_for}
+            if plans:
+                payload["plans"] = plans  # this app's current sub_plans, so admin-edited prices apply there too
+            if client_ip:
+                payload["client_ip"] = client_ip
+            r = await c.post(url, json=payload, headers=_partners_headers())
+        if r.status_code == 429:
+            return {"valid": False, "reason": "too_many"}
+        if r.status_code in (400, 404):
+            return {"valid": False, "reason": "invalid"}
+        r.raise_for_status()
+        d = _unwrap(r.json())
+    except Exception:
+        return {"valid": False, "reason": "unavailable"}
+    if not d.get("valid"):
+        return {"valid": False, "reason": d.get("reason") or "invalid"}
+    if d.get("plan_id") not in sp.CODE_PLANS:
+        return {"valid": False, "reason": "invalid"}
+    return {"valid": True, "plan_id": d["plan_id"], "partner_id": d.get("partner_id"), "price": d.get("price"), "earn": d.get("earn")}
+
+
+async def partners_report_sale(payment_id: str, plan_id: str, code: str, price: int, plans: Optional[List[Dict[str, Any]]] = None) -> bool:
+    """Tell the partners service about a code sale. Idempotent there by payment_id. Returns True when it was accepted."""
+    if not settings.partners_api_url:
+        return False
+    url = settings.partners_api_url.rstrip("/") + "/api/internal/sales"
+    try:
+        async with httpx.AsyncClient(timeout=PARTNERS_TIMEOUT) as c:
+            payload = {"payment_id": payment_id, "app_for": settings.app_for, "plan_id": plan_id, "code": code, "price": price}
+            if plans:
+                payload["plans"] = plans
+            r = await c.post(url, json=payload, headers=_partners_headers())
+        return 200 <= r.status_code < 300 or r.status_code == 409
+    except Exception:
+        return False
