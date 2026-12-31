@@ -5,6 +5,7 @@ from app.database import get_database
 from app.models.chapter import Chapter
 from app.models.response import APIResponse
 from app.utils.school import is_school
+from app.utils.study_pages import study_page_url, study_page_urls
 
 router = APIRouter(prefix="/chapters", tags=["chapters"])
 
@@ -31,6 +32,10 @@ async def get_chapters(
 
     cursor = db.chapters.find(query).sort("order_num", 1).skip(skip).limit(limit)
     chapters = await cursor.to_list(length=limit)
+    if is_school():
+        urls = await study_page_urls(db, [c.get("id") for c in chapters])
+        for c in chapters:
+            c["study_page_url"] = urls.get(c.get("id"))
     return {"data": chapters, "message": "Chapters retrieved successfully"}
 
 
@@ -40,4 +45,6 @@ async def get_chapter(chapter_id: str):
     chapter = await db.chapters.find_one({"id": chapter_id})
     if not chapter:
         raise HTTPException(status_code=404, detail="Chapter not found")
+    if is_school():
+        chapter["study_page_url"] = await study_page_url(db, chapter_id)
     return {"data": chapter, "message": "Chapter retrieved successfully"}

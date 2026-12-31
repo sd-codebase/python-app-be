@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query
 
 from app.database import get_database
 from app.models.response import APIResponse
+from app.utils.study_pages import study_page_url
 
 router = APIRouter(prefix="/study-materials", tags=["study-materials"])
 
@@ -17,6 +18,13 @@ async def list_study_materials(chapter_id: str = Query(..., min_length=1)):
     if not items:
         items = await _same_subject_fallback(db, chapter_id)
     return {"data": items, "message": "Study material retrieved successfully"}
+
+
+@router.get("/page", response_model=APIResponse[Dict[str, Any]])
+async def study_page_of_chapter(chapter_id: str = Query(..., min_length=1)):
+    """Self-study page of one chapter: {"chapter_id", "url"}; url is null when the chapter has none."""
+    url = await study_page_url(get_database(), chapter_id)
+    return {"data": {"chapter_id": chapter_id, "url": url}, "message": "Study page retrieved successfully"}
 
 
 async def _materials_of(db, chapter_id: str) -> List[Dict[str, Any]]:

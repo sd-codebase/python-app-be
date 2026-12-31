@@ -27,6 +27,7 @@ class Chapter(ChapterBase):
     id: str
     created_at: datetime
     updated_at: datetime
+    study_page_url: Optional[str] = None  # school apps: self-study page for this chapter, else None
 
     class Config:
         from_attributes = True
