@@ -31,8 +31,12 @@ def _target(request: Optional[Request]):
 
 
 async def credits_on(db, user: dict, request: Optional[Request]) -> bool:
+    """Credits count only while `credits` is on AND `subscriptions` is off: with subscriptions nothing is charged anywhere."""
     version, platform = _target(request)
-    return await flag_on(db, "credits", user, version, platform)
+    if not await flag_on(db, "credits", user, version, platform):
+        return False
+    from app.utils.subscriptions import subs_on
+    return not await subs_on(db, user, request)
 
 
 async def _settings(db, user, request) -> Dict[str, Any]:

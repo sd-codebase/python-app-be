@@ -437,6 +437,10 @@ async def generate_test(
     """
     db = get_database()
 
+    # Subscriptions (flag `subscriptions`): generating chapter/subject/full-mock tests needs Pro
+    from app.utils.subscriptions import require_pro
+    await require_pro(db, current_user, request)
+
     # At most MAX_UNFINISHED unfinished tests/papers (previous-year paper attempts count too; daily practice does not)
     await ensure_can_start_new(db, current_user["id"])
 

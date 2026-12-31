@@ -39,6 +39,7 @@ from app.routes.feature_flags import router as feature_flags_router
 from app.routes.app_version import router as app_version_router, version_gate
 from app.routes.credits import router as credits_router
 from app.routes.purchases import router as purchases_router
+from app.routes.subscriptions import router as subscriptions_router, public_router as subscriptions_public_router, portal_router, internal_router as subscriptions_internal_router
 from app.routes.performance import router as performance_router
 from app.routes.verify import router as verify_router
 
@@ -117,6 +118,11 @@ app.include_router(feature_flags_router, prefix="/api")
 app.include_router(app_version_router, prefix="/api")
 app.include_router(credits_router, prefix="/api")
 app.include_router(purchases_router, prefix="/api")
+# Pro subscriptions (flag `subscriptions`): /subscriptions/*, /public/plans, /public/code-check, /portal/register-pro
+app.include_router(subscriptions_router, prefix="/api")
+app.include_router(subscriptions_public_router, prefix="/api")
+app.include_router(portal_router, prefix="/api")
+app.include_router(subscriptions_internal_router, prefix="/api")
 app.include_router(performance_router, prefix="/api")
 # Exam Configurations (admin manages exam data for rank prediction)
 app.include_router(exam_configs_router, prefix="/api")
