@@ -103,6 +103,8 @@ class Coll:
 
     def _apply(self, d, upd):
         d.update(upd.get("$set", {}))
+        for k, v in upd.get("$push", {}).items():
+            d.setdefault(k, []).append(v)
         for k in upd.get("$unset", {}):
             d.pop(k, None)
 
@@ -243,7 +245,9 @@ def test_add_days_from_now_then_extends_from_pro_until(appdb, audits):
     assert appdb.users.docs[0]["pro_until"] == first + timedelta(days=10)
     rows = appdb.subscriptions.docs
     assert [r["source"] for r in rows] == ["admin", "admin"] and rows[1]["plan_id"] == "admin" and rows[1]["start"] == first
-    assert rows[0]["by"] == "adm1" and rows[0]["reason"] == "support gift" and "txn_id" not in rows[0]
+    assert rows[0]["by"] == "adm1" and rows[0]["reason"] == "support gift" and rows[0]["status"] == "active"
+    assert rows[0]["txn_id"] == "admin-" + rows[0]["id"] and rows[0]["end"] == first
+    assert appdb.users.docs[0]["sub_applied"] == [rows[0]["id"], rows[1]["id"]]
     assert [a[0][0] for a in audits] == ["pro_days_added", "pro_days_added"]
 
 
@@ -252,18 +256,31 @@ def test_end_pro_sets_now_and_writes_a_row(appdb, audits):
     out = run(S.end_pro("neet", "u1", S.Reason(reason="refund done"), None, SESSION))["data"]
     assert out["pro"] is False and appdb.users.docs[0]["pro_until"] <= datetime.utcnow()
     row = appdb.subscriptions.docs[0]
-    assert row["source"] == "admin" and row["days"] == -6 and row["action"] == "end"
+    assert row["source"] == "admin" and row["days"] == -6 and row["action"] == "end" and row["status"] == "active"
+    assert row["start"] == row["end"] == appdb.users.docs[0]["pro_until"] and row["txn_id"].startswith("admin-")
     assert audits[0][0][0] == "pro_ended"
     with pytest.raises(HTTPException) as e:  # not Pro any more
         run(S.end_pro("neet", "u1", S.Reason(reason="again"), None, SESSION))
     assert e.value.status_code == 400
+    assert appdb.subscriptions.docs[-1]["status"] == "cancelled"  # the refused try is not shown as history
+    assert len(run(S.pro_status("neet", "u1"))["data"]["history"]) == 1
+
+
+def test_std18_user_pro_belongs_to_the_account(appdb, audits):
+    appdb.users.docs += [{"id": "acc"}, {"id": "kid", "account_id": "acc"}]
+    out = run(S.add_days("std18", "kid", S.AddDays(days=5, reason="support"), None, SESSION))["data"]
+    assert out["pro"] is True and out["account_id"] == "acc"
+    assert "pro_until" in appdb.users.docs[0] and "pro_until" not in appdb.users.docs[1]
+    assert appdb.subscriptions.docs[0]["user_id"] == "acc"
 
 
 def test_pro_status_and_history_newest_first(appdb):
     t = datetime(2027, 1, 4)
     appdb.users.docs.append({"id": "u1", "pro_until": datetime(2020, 1, 1), "trial_used_at": t})
-    appdb.subscriptions.docs += [{"user_id": "u1", "plan_id": "trial", "created_at": t}, {"user_id": "u1", "plan_id": "y1", "created_at": t + timedelta(days=10)},
-                                 {"user_id": "u2", "plan_id": "m1", "created_at": t}]
+    appdb.subscriptions.docs += [{"user_id": "u1", "plan_id": "trial", "status": "active", "created_at": t},
+                                 {"user_id": "u1", "plan_id": "y1", "status": "active", "created_at": t + timedelta(days=10)},
+                                 {"user_id": "u1", "plan_id": "m1", "status": "pending", "created_at": t},
+                                 {"user_id": "u2", "plan_id": "m1", "status": "active", "created_at": t}]
     out = run(S.pro_status("std18", "u1"))["data"]
     assert out["pro"] is False and [h["plan_id"] for h in out["history"]] == ["y1", "trial"] and out["trial_used_at"].startswith("2027-01-04")
     with pytest.raises(HTTPException):
@@ -323,9 +340,12 @@ def test_approve_and_remove_premium_switch_partner_and_code(pdb, audits):
     assert pdb.partners.docs[0]["type"] == "partner" and pdb.partners.docs[0]["premium_status"] == "none"
     run(PT.set_partner_status("p1", PT.PartnerStatus(status="off"), None, SESSION))
     assert pdb.partners.docs[0]["status"] == "off"
+    pdb.partner_sessions.docs.append({"partner_id": "p1", "revoked": False})
+    run(PT.set_partner_status("p1", PT.PartnerStatus(status="off"), None, SESSION))
+    assert pdb.partner_sessions.docs[0]["revoked"] is True
     run(PT.set_code_status("rahul1y", PT.CodeStatus(status="off"), None, SESSION))
-    assert pdb.partner_codes.docs[0]["status"] == "off"
-    assert [a[0][0] for a in audits] == ["partner_premium", "partner_premium", "partner_status", "partner_code_status"]
+    assert pdb.partner_codes.docs[0]["status"] == "off" and pdb.partner_codes.docs[0]["admin_off"] is True
+    assert [a[0][0] for a in audits] == ["partner_premium", "partner_premium", "partner_status", "partner_status", "partner_code_status"]
     with pytest.raises(HTTPException):
         run(PT.set_partner_status("nobody", PT.PartnerStatus(status="on"), None, SESSION))
 
@@ -334,11 +354,18 @@ def test_seat_batch_makes_unique_random_ids(pdb, audits):
     seed(pdb)
     out = run(PT.create_batch(PT.NewBatch(partner_id="p2", app="neet", plan_id="y1", count=25, amount=19975, payment_ref="UPI 401234567890"), None, SESSION))["data"]
     ids = out["seat_ids"]
-    assert len(ids) == len(set(ids)) == 25 and all(re.fullmatch(r"NEET-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}", i) for i in ids)
+    assert len(ids) == len(set(ids)) == 25 and all(re.fullmatch(r"NEET-[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}", i) for i in ids)
     assert len(pdb.seats.docs) == 25 and all(s["status"] == "unused" and s["app_for"] == "neet" and s["batch_id"] == out["id"] for s in pdb.seats.docs)
     assert pdb.seat_batches.docs[0]["amount"] == 19975 and audits[0][0][0] == "seat_batch_created"
     batches = run(PT.list_batches(partner_id="p2", app=None))["data"]
     assert batches[0]["counts"] == {"unused": 25, "used": 0, "cancelled": 0} and batches[0]["app_name"] == "NEET"
+
+
+def test_seat_prefixes_match_the_partners_service():
+    assert PT.SEAT_PREFIX == {"jee-mains": "JEEM", "neet": "NEET", "jee-advanced": "JEEA", "mht-cet-pcm": "PCM", "mht-cet-pcb": "PCB",
+                              "mpsc-gs": "MPSC", "police-bharti": "POLICE", "scholarship-4": "STD4", "scholarship-7": "STD7", "school-1-8": "STD18"}
+    assert not set("0O1IL") & set(PT.SEAT_CHARS)
+    assert re.fullmatch(r"STD18-[A-Z2-9]{4}-[A-Z2-9]{4}", PT.new_seat_id("school-1-8"))
 
 
 def test_seat_ids_that_already_exist_are_made_again(pdb, audits, monkeypatch):

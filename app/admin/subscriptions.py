@@ -48,7 +48,7 @@ def _p(id_, days, show, sell, code=None, premium=None, earn=None):
     return plan
 
 
-# Same defaults as the app backend and the partners service (SPEC section 1)
+# Same numbers as the app backend (app/utils/sub_plans.py DEFAULT_PLANS) and the partners service (app/partners/prices.py)
 DEFAULT_PLANS = {
     "A": [_p("m1", 30, 399, 249), _p("m3", 91, 999, 599), _p("m6", 182, 1599, 949, 749, 549, 150), _p("y1", 365, 2499, 1499, 1199, 799, 300)],
     "B": [_p("m1", 30, 249, 149), _p("m3", 91, 699, 399), _p("m6", 182, 1099, 649, 549, 399, 115), _p("y1", 365, 1699, 999, 799, 549, 190)],
@@ -193,25 +193,38 @@ async def save_plans(app: str, body: PlansBody, request: Request, session: dict 
 
 
 # ---------- one student's Pro ----------
+# Row shape and grant steps as the app backend (app/utils/subscriptions.py `grant`): the row is written `pending`, then
+# users.pro_until moves once (compare-and-set on the old value, the row id pushed to `sub_applied`), then the row is made
+# `active` with its real start and end. The backend never recomputes pro_until from rows, so "end Pro" (pro_until = now)
+# stays ended. Pro belongs to the signed-in account (Std 1-8: `account_id`, not one of its users).
 
 def _utc(v) -> Optional[datetime]:
     return v.replace(tzinfo=None) if isinstance(v, datetime) else None
 
 
+FIELDS = {"_id": 0, "id": 1, "account_id": 1, "full_name": 1, "pro_until": 1, "trial_used_at": 1, "offer_dismissed_at": 1}
+
+
 async def _user(app: str, user_id: str) -> dict:
+    """The account that holds Pro for this user."""
     app_for(app)
-    user = await any_app_db(app).users.find_one({"id": user_id}, {"_id": 0, "id": 1, "full_name": 1, "pro_until": 1, "trial_used_at": 1, "offer_dismissed_at": 1})
+    db = any_app_db(app)
+    user = await db.users.find_one({"id": user_id}, FIELDS)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    acc = user.get("account_id")
+    if acc and acc != user_id:
+        user = await db.users.find_one({"id": acc}, FIELDS) or user
     return user
 
 
 async def _pro(app: str, user_id: str) -> dict:
     user = await _user(app, user_id)
     until = _utc(user.get("pro_until"))
-    history = await any_app_db(app).subscriptions.find({"user_id": user_id}, {"_id": 0}).sort("created_at", -1).limit(200).to_list(200)
+    history = await any_app_db(app).subscriptions.find({"user_id": user["id"], "status": {"$in": ["active", None]}}, {"_id": 0}
+                                                       ).sort("created_at", -1).limit(200).to_list(200)
     return clean({"pro": bool(until and until > datetime.utcnow()), "pro_until": until, "trial_used_at": user.get("trial_used_at"),
-                  "offer_dismissed_at": user.get("offer_dismissed_at"), "history": history})
+                  "offer_dismissed_at": user.get("offer_dismissed_at"), "history": history, "account_id": user["id"]})
 
 
 @router.get("/apps/{app}/users/{user_id}/pro")
@@ -228,39 +241,54 @@ class Reason(BaseModel):
     reason: str = Field(..., min_length=3, max_length=200)
 
 
-async def _write_row(app: str, user_id: str, days: int, start: datetime, end: datetime, reason: str, by: str, action: str):
-    row = {"id": str(uuid.uuid4()), "user_id": user_id, "plan_id": "admin", "days": days, "source": "admin", "amount": 0,
-           "start": start, "end": end, "created_at": datetime.utcnow(), "reason": reason, "by": by, "action": action}
+async def _change(app: str, account: str, days: Optional[int], reason: str, by: str):
+    """days > 0 adds Pro days from max(now, pro_until); days None ends Pro now. Returns (old, start, end, row)."""
     db = any_edit_db(app)
+    now = datetime.utcnow()
+    rid = str(uuid.uuid4())
+    row = {"id": rid, "user_id": account, "plan_id": "admin", "days": days or 0, "source": "admin", "txn_id": f"admin-{rid}",
+           "amount": 0, "status": "pending", "created_at": now, "reason": reason, "by": by, "action": "add" if days else "end"}
     async with may_write("Pro in this app"):
-        await db.subscriptions.insert_one(row)
-        await db.users.update_one({"id": user_id}, {"$set": {"pro_until": end, "updated_at": datetime.utcnow()}})
-    return row
+        await db.subscriptions.insert_one(dict(row))
+        for _ in range(10):
+            user = await db.users.find_one({"id": account}, {"_id": 0, "pro_until": 1}) or {}
+            current = user.get("pro_until")
+            old = _utc(current)
+            if days:
+                start = old if old and old > now else now
+                end = start + timedelta(days=days)
+            else:
+                if not old or old <= now:
+                    await db.subscriptions.update_one({"id": rid}, {"$set": {"status": "cancelled"}})
+                    raise HTTPException(status_code=400, detail="This user is not Pro")
+                start = end = now
+                row["days"] = -((old - now).days + (1 if (old - now).seconds else 0))
+            res = await db.users.update_one({"id": account, "pro_until": current},
+                                            {"$set": {"pro_until": end, "updated_at": now}, "$push": {"sub_applied": rid}})
+            if res.modified_count == 1:
+                break
+        else:
+            await db.subscriptions.update_one({"id": rid}, {"$set": {"status": "cancelled"}})
+            raise HTTPException(status_code=409, detail="Pro changed at the same moment, try again")
+        await db.subscriptions.update_one({"id": rid}, {"$set": {"status": "active", "start": start, "end": end, "days": row["days"]}})
+    return old, start, end, {**row, "status": "active", "start": start, "end": end}
 
 
 @router.post("/apps/{app}/users/{user_id}/pro/add")
 async def add_days(app: str, user_id: str, body: AddDays, request: Request, session: dict = Depends(require_admin_session)):
-    user = await _user(app, user_id)
-    now = datetime.utcnow()
-    old = _utc(user.get("pro_until"))
-    start = max(now, old) if old else now
-    end = start + timedelta(days=body.days)
-    await _write_row(app, user_id, body.days, start, end, body.reason, str(session["admin_id"]), "add")
-    await audit("pro_days_added", session["admin_id"], request, app=app, user_id=user_id, days=body.days, reason=body.reason,
-                old=old.isoformat() if old else None, new=end.isoformat())
+    account = (await _user(app, user_id))["id"]
+    old, _start, end, row = await _change(app, account, body.days, body.reason, str(session["admin_id"]))
+    await audit("pro_days_added", session["admin_id"], request, app=app, user_id=account, days=body.days, reason=body.reason,
+                subscription_id=row["id"], old=old.isoformat() if old else None, new=end.isoformat())
     return {"data": await _pro(app, user_id), "message": f"Pro until {end:%d %b %Y}"}
 
 
 @router.post("/apps/{app}/users/{user_id}/pro/end")
 async def end_pro(app: str, user_id: str, body: Reason, request: Request, session: dict = Depends(require_admin_session)):
-    user = await _user(app, user_id)
-    now = datetime.utcnow()
-    old = _utc(user.get("pro_until"))
-    if not old or old <= now:
-        raise HTTPException(status_code=400, detail="This user is not Pro")
-    left = -((old - now).days + (1 if (old - now).seconds else 0))
-    await _write_row(app, user_id, left, now, now, body.reason, str(session["admin_id"]), "end")
-    await audit("pro_ended", session["admin_id"], request, app=app, user_id=user_id, reason=body.reason, old=old.isoformat())
+    account = (await _user(app, user_id))["id"]
+    old, _start, _end, row = await _change(app, account, None, body.reason, str(session["admin_id"]))
+    await audit("pro_ended", session["admin_id"], request, app=app, user_id=account, reason=body.reason, subscription_id=row["id"],
+                old=old.isoformat() if old else None)
     return {"data": await _pro(app, user_id), "message": "Pro ended"}
 
 
@@ -268,6 +296,6 @@ async def end_pro(app: str, user_id: str, body: Reason, request: Request, sessio
 async def reset_offer(app: str, user_id: str, request: Request, session: dict = Depends(require_admin_session)):
     user = await _user(app, user_id)
     async with may_write("users in this app"):
-        await any_edit_db(app).users.update_one({"id": user_id}, {"$unset": {"offer_dismissed_at": ""}})
-    await audit("pro_offer_reset", session["admin_id"], request, app=app, user_id=user_id, old=clean(user.get("offer_dismissed_at")))
+        await any_edit_db(app).users.update_one({"id": user["id"]}, {"$unset": {"offer_dismissed_at": ""}})
+    await audit("pro_offer_reset", session["admin_id"], request, app=app, user_id=user["id"], old=clean(user.get("offer_dismissed_at")))
     return {"data": await _pro(app, user_id), "message": "The launch-offer card will show again"}

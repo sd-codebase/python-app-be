@@ -37,11 +37,11 @@ router = APIRouter(prefix="/partners", tags=["admin-partners"], dependencies=[De
 
 # app_for -> admin app key, and the seat id prefix (NEET-7KQ4-M9XP)
 APP_KEYS = {db_name: key for key, (_n, db_name, _r) in ALL_APPS.items()}
-SEAT_PREFIX = {
-    "jee-mains": "JEEM", "neet": "NEET", "jee-advanced": "JEEA", "mht-cet-pcm": "CETE", "mht-cet-pcb": "CETM",
-    "mpsc-gs": "MPSC", "police-bharti": "POLB", "scholarship-4": "STD4", "scholarship-7": "STD7", "school-1-8": "SCHL",
+SEAT_PREFIX = {  # same as the partners service (app/partners/prices.py APPS)
+    "jee-mains": "JEEM", "neet": "NEET", "jee-advanced": "JEEA", "mht-cet-pcm": "PCM", "mht-cet-pcb": "PCB",
+    "mpsc-gs": "MPSC", "police-bharti": "POLICE", "scholarship-4": "STD4", "scholarship-7": "STD7", "school-1-8": "STD18",
 }
-SEAT_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I
+SEAT_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # as the partners service: no 0/O, 1/I/L
 MAX_SEATS = 500
 LIMIT = 5000
 
@@ -131,7 +131,8 @@ async def set_code_status(code: str, body: CodeStatus, request: Request, session
     if not old:
         raise HTTPException(status_code=404, detail="Code not found")
     async with may_write("the partners database"):
-        await db.partner_codes.update_one({"code": code}, {"$set": {"status": body.status, "updated_at": datetime.utcnow(), "updated_by": _by(session)}})
+        await db.partner_codes.update_one({"code": code}, {"$set": {"status": body.status, "admin_off": body.status == "off",
+                                                                     "updated_at": datetime.utcnow(), "updated_by": _by(session)}})
     await audit("partner_code_status", session["admin_id"], request, code=code, partner_id=old.get("partner_id"), old=old.get("status"), new=body.status)
     return {"data": clean({**old, "status": body.status}), "message": f"Code {code} {body.status.upper()}"}
 
@@ -202,7 +203,7 @@ async def create_batch(body: NewBatch, request: Request, session: dict = Depends
 
 @router.get("/seats")
 async def list_seats(batch_id: Optional[str] = Query(None, max_length=60), partner_id: Optional[str] = Query(None, max_length=60),
-                     app: Optional[str] = Query(None, max_length=30), status: Optional[str] = Query(None, pattern="^(unused|used|cancelled)$"),
+                     app: Optional[str] = Query(None, max_length=30), status: Optional[str] = Query(None, pattern="^(unused|pending|used|cancelled)$"),
                      search: str = Query("", max_length=40), page: int = Query(1, ge=1, le=1000), size: int = Query(50, ge=1, le=200),
                      show_phones: bool = False):
     q: Dict[str, Any] = {k: v for k, v in (("batch_id", batch_id), ("partner_id", partner_id), ("status", status)) if v}
@@ -223,6 +224,7 @@ async def list_seats(batch_id: Optional[str] = Query(None, max_length=60), partn
 
 @router.post("/seats/{seat_id}/cancel")
 async def cancel_seat(seat_id: str, request: Request, session: dict = Depends(require_admin_session)):
+    seat_id = seat_id.strip().upper()
     db = partners_db()
     seat = await db.seats.find_one({"id": seat_id}, {"_id": 0})
     if not seat:
@@ -326,6 +328,8 @@ async def set_partner_status(partner_id: str, body: PartnerStatus, request: Requ
     old = await _partner(partner_id)
     async with may_write("the partners database"):
         await partners_db().partners.update_one({"id": partner_id}, {"$set": {"status": body.status, "updated_at": datetime.utcnow(), "updated_by": _by(session)}})
+        if body.status == "off":  # signed-in portal sessions end at once (as the partners service does)
+            await partners_db().partner_sessions.update_many({"partner_id": partner_id}, {"$set": {"revoked": True}})
     await audit("partner_status", session["admin_id"], request, partner_id=partner_id, old=old.get("status"), new=body.status)
     return {"data": clean({**old, "status": body.status}), "message": f"{old.get('name')} switched {body.status.upper()}"}
 
