@@ -29,6 +29,7 @@ from app.utils.rate_limiter import limiter
 router = APIRouter(prefix="/subscriptions", tags=["subscriptions"])
 public_router = APIRouter(prefix="/public", tags=["subscriptions"])
 portal_router = APIRouter(prefix="/portal", tags=["subscriptions"])
+internal_router = APIRouter(prefix="/internal/subscriptions", tags=["subscriptions"])
 
 CODE_RE = r"^[A-Za-z0-9]{4,16}$"
 
@@ -159,6 +160,7 @@ async def play_purchase(request: Request, body: PlayBody, current_user: dict = D
     except Exception as e:
         await pu.log_event(db, "error", "google", uid, None, body.product_id, repr(e)[:300])
         raise _err(502, "store_unreachable", "Could not reach the store. Try again in a moment.")
+    await db.subscriptions.update_one({"txn_id": txn}, {"$set": {"purchase_token": body.token, "product_id": body.product_id}})  # for refunds/voids
     await pu.log_event(db, "sub_granted", "google", uid, txn, body.product_id, f"{plan_id}, already={res['already']}")
     try:
         await sv.consume_google(body.product_id, body.token)
@@ -378,3 +380,14 @@ async def register_pro(body: RegisterPro, x_portal_key: Optional[str] = Header(N
         return JSONResponse(status_code=409, content={"code": "seat_used" if e.code == "already_used" else e.code})
     await db.subscriptions.update_one({"txn_id": seat_txn}, {"$set": {"existing": existing, "seat_id": body.seat_id}})
     return {"existing": existing, "pro_until": su.iso(res["pro_until"])}
+
+
+@internal_router.post("/sync-voided")
+async def sync_voided(x_portal_key: Optional[str] = Header(None)):
+    """Google refunds/voids end the Pro of that purchase (same key as the Portal API). Cron: scripts/sync_google_voided.py."""
+    if not _portal_ok(x_portal_key):
+        return JSONResponse(status_code=401, content={"code": "unauthorized"})
+    try:
+        return await su.sync_google_voided(get_database())
+    except pu.PurchaseError as e:
+        return JSONResponse(status_code=503, content={"code": e.code, "message": e.message})

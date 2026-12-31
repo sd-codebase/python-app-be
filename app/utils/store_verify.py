@@ -57,6 +57,21 @@ async def consume_google(product_id: str, purchase_token: str) -> None:
         await c.post(base, headers={"Authorization": "Bearer " + await _google_access_token(c)})
 
 
+async def google_voided(start_ms: int, page_token: str = "") -> Dict[str, Any]:
+    """One page of voided one-time purchases (refunds, chargebacks, cancellations) since start_ms (Google keeps 30 days).
+    Returns {items: [{purchaseToken, orderId, voidedTimeMillis, ...}], next: page token or ""}."""
+    _need(settings.google_play_package, settings.google_play_service_account_json, name="Google Play")
+    url = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{settings.google_play_package}/purchases/voidedpurchases"
+    params = {"startTime": str(start_ms), "maxResults": "1000"}
+    if page_token:
+        params["token"] = page_token
+    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        r = await c.get(url, params=params, headers={"Authorization": "Bearer " + await _google_access_token(c)})
+    r.raise_for_status()
+    d = r.json()
+    return {"items": d.get("voidedPurchases") or [], "next": (d.get("tokenPagination") or {}).get("nextPageToken") or ""}
+
+
 # ---- Apple App Store --------------------------------------------------------------------------------------------
 def _apple_jwt() -> str:
     now = int(time.time())

@@ -449,3 +449,87 @@ def test_portal_used_seat_for_other_phone(env):
     env.client.post("/api/portal/register-pro", json=SEAT, headers=K)
     r = env.client.post("/api/portal/register-pro", json={**SEAT, "phone": "9000000001"}, headers=K)
     assert r.status_code == 409 and r.json()["code"] == "seat_used"
+
+
+# ---- Google refunds / voided purchases --------------------------------------------------------------------------
+def test_sync_google_voided_ends_that_purchase_only(env, monkeypatch):
+    env.add_user()
+    env.flag()
+
+    async def verify(product, token):
+        return {"txn_id": "GPA." + token}
+
+    async def consume(product, token):
+        return None
+    monkeypatch.setattr(sv, "verify_google", verify)
+    monkeypatch.setattr(sv, "consume_google", consume)
+    env.client.post("/api/subscriptions/play", json={"product_id": "pro_1m", "token": "tokA1"})
+    env.client.post("/api/subscriptions/play", json={"product_id": "pro_3m", "token": "tokB2"})
+    before = env.user()["pro_until"]
+    calls = []
+    pages = {"": {"items": [{"purchaseToken": "tokA1", "orderId": "GPA.other", "voidedTimeMillis": "1767225600000", "voidedReason": 1}],
+                  "next": "p2"},
+             "p2": {"items": [{"purchaseToken": "unknown", "orderId": "GPA.nope", "voidedTimeMillis": "1767225700000"}], "next": ""}}
+
+    async def voided(start_ms, page_token=""):
+        calls.append((start_ms, page_token))
+        return pages[page_token]
+    monkeypatch.setattr(sv, "google_voided", voided)
+    now_ms = 1767230000000
+    out = run(su.sync_google_voided(env.db, now_ms))
+    assert out == {"checked": 2, "voided": 1, "users": 1, "cursor_ms": 1767225700000}
+    assert calls[0][0] == now_ms - su.VOIDED_WINDOW_MS + 60_000 and calls[1][1] == "p2"
+    # the 30 days of the refunded month are gone, the 91 days stay
+    after = env.user()["pro_until"]
+    assert abs((before - after).total_seconds() - 30 * 86400) < 5
+    assert run(env.db.subscriptions.find_one({"purchase_token": "tokA1"}))["status"] == "voided"
+    assert [h["plan_id"] for h in env.client.get("/api/subscriptions/me").json()["data"]["history"]] == ["m3"]
+    # next run starts at the cursor; a replayed voided token grants nothing
+    pages[""] = {"items": [], "next": ""}
+    run(su.sync_google_voided(env.db, now_ms + 1000))
+    assert calls[-1] == (1767225700000, "")
+    r = env.client.post("/api/subscriptions/play", json={"product_id": "pro_1m", "token": "tokA1"})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "voided" and env.user()["pro_until"] == after
+
+
+def test_sync_voided_last_purchase_ends_pro(env, monkeypatch):
+    env.add_user()
+    run(su.grant(env.db, "u1", "m1", 30, "play", txn_id="GPA.9"))
+
+    async def voided(start_ms, page_token=""):
+        return {"items": [{"orderId": "GPA.9", "voidedTimeMillis": "1767225600000"}], "next": ""}
+    monkeypatch.setattr(sv, "google_voided", voided)
+    run(su.sync_google_voided(env.db))
+    assert env.user()["pro_until"] is None and not su.is_pro(env.user())
+
+
+def test_sync_voided_endpoint_needs_key(env, monkeypatch):
+    async def voided(start_ms, page_token=""):
+        return {"items": [], "next": ""}
+    monkeypatch.setattr(sv, "google_voided", voided)
+    app = env.client.app
+    app.include_router(R.internal_router, prefix="/api")
+    assert env.client.post("/api/internal/subscriptions/sync-voided").status_code == 401
+    r = env.client.post("/api/internal/subscriptions/sync-voided", headers=K)
+    assert r.status_code == 200 and r.json()["voided"] == 0
+
+
+def test_google_voided_request(monkeypatch):
+    monkeypatch.setattr(settings, "google_play_package", "com.example.app")
+    monkeypatch.setattr(settings, "google_play_service_account_json", "/nonexistent.json")
+    seen = []
+
+    async def token(c):
+        return "tkn"
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"voidedPurchases": [{"orderId": "GPA.1"}], "tokenPagination": {"nextPageToken": "n2"}})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(sv, "_google_access_token", token)
+    monkeypatch.setattr(sv.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler)))
+    out = run(sv.google_voided(123, "pg"))
+    assert out == {"items": [{"orderId": "GPA.1"}], "next": "n2"}
+    u = seen[0].url
+    assert u.path.endswith("/applications/com.example.app/purchases/voidedpurchases")
+    assert u.params["startTime"] == "123" and u.params["token"] == "pg" and seen[0].headers["authorization"] == "Bearer tkn"

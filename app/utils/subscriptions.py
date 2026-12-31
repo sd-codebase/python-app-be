@@ -136,6 +136,8 @@ async def grant(db, user_id: str, plan_id: str, days: int, source: str, txn_id: 
         prev = await db.subscriptions.find_one({"txn_id": txn_id}, {"_id": 0})
         if not prev or prev["user_id"] != user_id:
             raise GrantError("already_used", "This purchase belongs to a different account.")
+        if prev.get("status") == "voided":
+            raise GrantError("voided", "This purchase was refunded or cancelled.")
         if prev.get("status") == "active":
             user = await db.users.find_one({"id": user_id}, {"_id": 0, "pro_until": 1}) or {}
             return {"already": True, "start": prev.get("start"), "end": prev.get("end"), "pro_until": user.get("pro_until"), "subscription": prev}
@@ -247,3 +249,62 @@ async def partners_report_sale(payment_id: str, plan_id: str, code: str, price: 
         return 200 <= r.status_code < 300 or r.status_code == 409
     except Exception:
         return False
+
+
+# ---- Google refunds / voided purchases ----------------------------------------------------------------------------
+VOIDED_WINDOW_MS = 30 * 24 * 3600 * 1000  # Google returns at most the last 30 days
+
+
+def replay_pro_until(rows: List[Dict[str, Any]]) -> Optional[datetime]:
+    """pro_until from the user's remaining grants, replayed in the order they were made: each one starts at
+    max(its own time, the end so far), exactly like grant() did."""
+    end: Optional[datetime] = None
+    for r in sorted(rows, key=lambda x: x.get("created_at") or datetime.min):
+        made = r.get("created_at") or r.get("start") or datetime.utcnow()
+        base = end if end and end > made else made
+        end = base + timedelta(days=int(r.get("days") or 0))
+    return end
+
+
+async def recompute_pro_until(db, user_id: str) -> Optional[datetime]:
+    rows = [r async for r in db.subscriptions.find({"user_id": user_id, "status": "active"}, {"_id": 0})]
+    end = replay_pro_until(rows)
+    await db.users.update_one({"id": user_id}, {"$set": {"pro_until": end, "updated_at": datetime.utcnow()}})
+    return end
+
+
+async def sync_google_voided(db, now_ms: Optional[int] = None) -> Dict[str, Any]:
+    """Pull Google's voided purchases since the stored cursor (sub_meta {_id: "google_voided", last_ms}), mark the matching
+    Play subscription rows voided (match by order id = txn_id, else by purchase_token) and recompute those users' pro_until
+    from their remaining grants. Safe to run again. Returns {checked, voided, users, cursor_ms}."""
+    from app.utils import store_verify as sv
+    now_ms = now_ms or int(datetime.utcnow().timestamp() * 1000)
+    meta = await db.sub_meta.find_one({"_id": "google_voided"}) or {}
+    start = max(int(meta.get("last_ms") or 0), now_ms - VOIDED_WINDOW_MS + 60_000)
+    checked, voided, users, newest, page = 0, 0, set(), start, ""
+    while True:
+        res = await sv.google_voided(start, page)
+        for v in res["items"]:
+            checked += 1
+            vt = int(v.get("voidedTimeMillis") or 0)
+            newest = max(newest, vt)
+            q = {"source": "play", "status": "active"}
+            row = None
+            if v.get("orderId"):
+                row = await db.subscriptions.find_one({**q, "txn_id": v["orderId"]}, {"_id": 0})
+            if not row and v.get("purchaseToken"):
+                row = await db.subscriptions.find_one({**q, "purchase_token": v["purchaseToken"]}, {"_id": 0})
+            if not row:
+                continue
+            await db.subscriptions.update_one({"id": row["id"]}, {"$set": {
+                "status": "voided", "voided_at": datetime.utcfromtimestamp(vt / 1000) if vt else datetime.utcnow(),
+                "voided_reason": v.get("voidedReason"), "voided_source": v.get("voidedSource")}})
+            voided += 1
+            users.add(row["user_id"])
+        page = res["next"]
+        if not page:
+            break
+    for uid in users:
+        await recompute_pro_until(db, uid)
+    await db.sub_meta.update_one({"_id": "google_voided"}, {"$set": {"last_ms": newest, "synced_at": datetime.utcnow()}}, upsert=True)
+    return {"checked": checked, "voided": voided, "users": len(users), "cursor_ms": newest}
