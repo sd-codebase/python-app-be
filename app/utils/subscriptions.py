@@ -411,6 +411,45 @@ async def hourly_store_check(db) -> Dict[str, Any]:
     return out
 
 
+class RefundError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+async def refund_order(db, txn_id: str, by: str, reason: str) -> Dict[str, Any]:
+    """Admin refund of one paid Pro order: Google Play (refund + revoke) or Razorpay (full refund). The store is asked first;
+    only when it accepts is the row voided and the user's pro_until recomputed. App Store orders can't be refunded by us."""
+    from app.utils import purchases as pu
+    from app.utils import store_verify as sv
+    row = await db.subscriptions.find_one({"txn_id": txn_id}, {"_id": 0})
+    if not row:
+        raise RefundError("not_found", "No such order.")
+    if row.get("status") == "voided":
+        raise RefundError("already_refunded", "This order is already refunded.")
+    if row.get("source") == "apple":
+        raise RefundError("apple", "App Store orders can only be refunded by the buyer with Apple (reportaproblem.apple.com).")
+    if row.get("source") not in ("play", "web") or row.get("status") != "active":
+        raise RefundError("not_refundable", "Only active Play Store or website orders can be refunded here.")
+    provider = "google" if row["source"] == "play" else "razorpay"
+    await pu.log_event(db, "refund_requested", provider, row["user_id"], txn_id, row.get("product_id"), f"by {by}: {reason}"[:300])
+    try:
+        if provider == "google":
+            await sv.refund_google(txn_id)
+            detail = "Google refund + revoke accepted"
+        else:
+            detail = "Razorpay refund " + str((await sv.refund_razorpay(txn_id, int(row.get("amount") or 0))).get("refund_id"))
+    except Exception as e:
+        msg = e.message if isinstance(e, pu.PurchaseError) else "Could not reach the store. Try again in a moment."
+        await pu.log_event(db, "refund_failed", provider, row["user_id"], txn_id, row.get("product_id"), (getattr(e, "message", None) or repr(e))[:300])
+        raise RefundError("refund_failed", msg)
+    await db.subscriptions.update_one({"id": row["id"]}, {"$set": {"status": "voided", "voided_at": datetime.utcnow(), "voided_reason": reason[:200],
+                                                                     "voided_source": "admin", "voided_found_by": "admin_refund", "refunded_by": by[:100]}})
+    end = await recompute_pro_until(db, row["user_id"])
+    await pu.log_event(db, "sub_voided", provider, row["user_id"], txn_id, row.get("product_id"), f"admin refund by {by}; {detail}"[:300])
+    return {"refunded": True, "user_id": row["user_id"], "pro_until": iso(end) if end else None}
+
+
 async def sync_google_voided(db, now_ms: Optional[int] = None) -> Dict[str, Any]:
     """Pull Google's voided purchases since the stored cursor (sub_meta {_id: "google_voided", last_ms}), mark the matching
     Play subscription rows voided (match by order id = txn_id, else by purchase_token) and recompute those users' pro_until

@@ -85,6 +85,22 @@ async def google_purchase(product_id: str, purchase_token: str) -> Dict[str, Any
     return r.json()
 
 
+async def refund_google(order_id: str) -> None:
+    """Refund a Play order and revoke the item (orders.refund, revoke=true). Needs the service account's Play permission
+    'Manage orders and subscriptions'. Raises PurchaseError("refund_refused") with Google's message when Google says no."""
+    _need(settings.google_play_package, settings.google_play_service_account_json, name="Google Play")
+    url = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{settings.google_play_package}/orders/{order_id}:refund"
+    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        r = await c.post(url, params={"revoke": "true"}, headers={"Authorization": "Bearer " + await _google_access_token(c)})
+    if 400 <= r.status_code < 500:
+        try:
+            msg = r.json().get("error", {}).get("message") or r.text
+        except Exception:
+            msg = r.text
+        raise PurchaseError("refund_refused", f"Google: {str(msg)[:250]}")
+    r.raise_for_status()
+
+
 GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 _certs: Dict[str, Any] = {"at": 0.0, "keys": None}
 
@@ -234,6 +250,22 @@ async def create_razorpay_order(amount_rupees: int, receipt: str) -> Dict[str, A
         raise PurchaseError("order_failed", "Could not start the payment. Please try again.")
     d = r.json()
     return {"razorpay_order_id": d["id"], "amount": d["amount"], "currency": d["currency"], "key_id": settings.razorpay_key_id}
+
+
+async def refund_razorpay(payment_id: str, amount_rupees: int) -> Dict[str, Any]:
+    """Full refund of a captured Razorpay payment. Raises PurchaseError("refund_refused") with Razorpay's message."""
+    _need(settings.razorpay_key_id, settings.razorpay_key_secret, name="Online")
+    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        r = await c.post(f"https://api.razorpay.com/v1/payments/{payment_id}/refund", auth=(settings.razorpay_key_id, settings.razorpay_key_secret),
+                         json={"amount": int(amount_rupees) * 100})
+    if 400 <= r.status_code < 500:
+        try:
+            msg = r.json().get("error", {}).get("description") or r.text
+        except Exception:
+            msg = r.text
+        raise PurchaseError("refund_refused", f"Razorpay: {str(msg)[:250]}")
+    r.raise_for_status()
+    return {"refund_id": r.json().get("id")}
 
 
 def razorpay_checkout_signature_ok(order_id: str, payment_id: str, signature: str) -> bool:

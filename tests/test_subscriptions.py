@@ -839,3 +839,63 @@ def test_verify_pubsub_push_checks_sender(monkeypatch):
             assert run(sv.verify_pubsub_push("Bearer t"))["email"].startswith("push@")
     with pytest.raises(pu.PurchaseError):
         run(sv.verify_pubsub_push("Basic x"))
+
+
+# ---- admin refunds ------------------------------------------------------------------------------------------------
+def test_admin_refund_play_ends_pro_and_logs(env, rtdn, monkeypatch):
+    env.client.app.include_router(R.internal_router, prefix="/api")
+    calls = []
+
+    async def refund(order_id):
+        calls.append(order_id)
+    monkeypatch.setattr(sv, "refund_google", refund)
+    body = {"txn_id": "GPA.1", "by": "admin:owner", "reason": "test"}
+    assert env.client.post("/api/internal/subscriptions/refund", json=body).status_code == 401
+    r = env.client.post("/api/internal/subscriptions/refund", json=body, headers=K)
+    assert r.status_code == 200 and r.json()["refunded"] and calls == ["GPA.1"] and env.user()["pro_until"] is None
+    row = run(env.db.subscriptions.find_one({"txn_id": "GPA.1"}))
+    assert row["voided_found_by"] == "admin_refund" and row["refunded_by"] == "admin:owner"
+    assert {"refund_requested", "sub_voided"} <= set(_stages(env))
+    assert env.client.post("/api/internal/subscriptions/refund", json=body, headers=K).status_code == 409
+    # the instant notice that Google sends afterwards finds nothing left to void
+    rtdn["voided"] = [{"orderId": "GPA.1"}]
+    assert env.client.post("/api/subscriptions/google/notify", json=_push(VOID), headers={"Authorization": "Bearer good"}).json()["voided"] is False
+
+
+def test_admin_refund_refused_keeps_pro(env, rtdn, monkeypatch):
+    env.client.app.include_router(R.internal_router, prefix="/api")
+
+    async def refund(order_id):
+        raise pu.PurchaseError("refund_refused", "Google: permission denied")
+    monkeypatch.setattr(sv, "refund_google", refund)
+    r = env.client.post("/api/internal/subscriptions/refund", json={"txn_id": "GPA.1", "by": "a"}, headers=K)
+    assert r.status_code == 502 and "permission" in r.json()["message"] and su.is_pro(env.user()) and "refund_failed" in _stages(env)
+
+
+def test_admin_refund_apple_and_unknown(env, rtdn):
+    env.client.app.include_router(R.internal_router, prefix="/api")
+    run(su.grant(env.db, "u1", "m1", 30, "apple", txn_id="2000001"))
+    assert env.client.post("/api/internal/subscriptions/refund", json={"txn_id": "2000001", "by": "a"}, headers=K).json()["code"] == "apple"
+    assert env.client.post("/api/internal/subscriptions/refund", json={"txn_id": "nope", "by": "a"}, headers=K).status_code == 404
+
+
+def test_refund_google_request(monkeypatch):
+    monkeypatch.setattr(settings, "google_play_package", "com.example.app")
+    monkeypatch.setattr(settings, "google_play_service_account_json", "/nonexistent.json")
+    seen = []
+
+    async def token(c):
+        return "tkn"
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(204) if "GPA.ok" in str(request.url) else httpx.Response(403, json={"error": {"message": "no permission"}})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(sv, "_google_access_token", token)
+    monkeypatch.setattr(sv.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler)))
+    run(sv.refund_google("GPA.ok"))
+    assert seen[0].method == "POST" and seen[0].url.path.endswith("/applications/com.example.app/orders/GPA.ok:refund")
+    assert seen[0].url.params["revoke"] == "true"
+    with pytest.raises(pu.PurchaseError) as e:
+        run(sv.refund_google("GPA.bad"))
+    assert "no permission" in e.value.message

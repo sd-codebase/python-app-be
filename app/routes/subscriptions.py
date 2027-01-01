@@ -511,6 +511,24 @@ async def register_pro(body: RegisterPro, x_portal_key: Optional[str] = Header(N
     return {"existing": existing, "pro_until": su.iso(res["pro_until"])}
 
 
+class RefundBody(BaseModel):
+    txn_id: str = Field(..., min_length=3, max_length=200)
+    by: str = Field(..., min_length=1, max_length=100)
+    reason: str = Field("admin refund", max_length=200)
+
+
+@internal_router.post("/refund")
+async def refund(body: RefundBody, x_portal_key: Optional[str] = Header(None)):
+    """Admin dashboard refund of one Play/website Pro order (admin-backend calls this on localhost with the Portal key)."""
+    if not _portal_ok(x_portal_key):
+        return JSONResponse(status_code=401, content={"code": "unauthorized"})
+    try:
+        return await su.refund_order(get_database(), body.txn_id, body.by, body.reason)
+    except su.RefundError as e:
+        status = {"not_found": 404, "already_refunded": 409, "apple": 400, "not_refundable": 400}.get(e.code, 502)
+        return JSONResponse(status_code=status, content={"code": e.code, "message": e.message})
+
+
 @internal_router.post("/sync-voided")
 async def sync_voided(x_portal_key: Optional[str] = Header(None)):
     """Google refunds/voids end the Pro of that purchase (same key as the Portal API). Cron: scripts/sync_google_voided.py."""
