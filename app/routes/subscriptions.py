@@ -264,6 +264,41 @@ async def apple_notification(request: Request, body: AppleNotification):
     return {"ok": True, "voided": bool(uid)}
 
 
+@router.post("/google/notify")
+@limiter.limit("300/minute")
+async def google_notification(request: Request, authorization: Optional[str] = Header(None)):
+    """Google Play real-time developer notifications, pushed by Cloud Pub/Sub (topic set in Play Console > Monetization setup).
+    Only pushes signed by Google for our push URL and service account are accepted. Refunds/voids end that purchase's Pro once
+    Google confirms them; every notice is logged (payment_events) whether or not payments are switched on. 200 = handled
+    (Pub/Sub stops retrying); 503 = Google could not be asked, Pub/Sub retries."""
+    import base64
+    import json
+    db = get_database()
+    try:
+        await sv.verify_pubsub_push(authorization or "")
+    except pu.PurchaseError as e:
+        if e.code == "not_configured":
+            return JSONResponse(status_code=503, content={"code": e.code})
+        await pu.log_event(db, "rtdn_rejected", "google", None, None, None, e.message[:200])
+        return JSONResponse(status_code=401, content={"code": "unauthorized"})
+    except Exception as e:
+        await pu.log_event(db, "error", "google", None, None, None, "rtdn auth: " + repr(e)[:280])
+        return JSONResponse(status_code=503, content={"code": "store_unreachable"})
+    try:
+        body = await request.json()
+        note = json.loads(base64.b64decode((body.get("message") or {}).get("data") or ""))
+        assert isinstance(note, dict)
+    except Exception:
+        await pu.log_event(db, "rtdn_bad_message", "google", None, None, None, None)
+        return {"ok": True, "ignored": "bad message"}  # 200: a malformed message will not get better on retry
+    try:
+        out = await su.handle_google_notice(db, note)
+    except Exception as e:
+        await pu.log_event(db, "error", "google", None, None, None, "rtdn: " + repr(e)[:290])
+        return JSONResponse(status_code=503, content={"code": "store_unreachable"})
+    return {"ok": True, **out}
+
+
 # ---- web checkout (Razorpay) --------------------------------------------------------------------------------------
 async def resolve_price(conf: Dict[str, Any], plan_id: str, code: str, ip: Optional[str] = None) -> Dict[str, Any]:
     """{plan, price, code_applied, partner_id}. A code needs m6/y1 and the code's own period must be this plan.

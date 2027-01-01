@@ -302,10 +302,120 @@ async def recompute_pro_until(db, user_id: str) -> Optional[datetime]:
     return end
 
 
+async def _void_row(db, row: Dict[str, Any], when: Optional[datetime], reason: Any, source: Any, found_by: str) -> None:
+    await db.subscriptions.update_one({"id": row["id"]}, {"$set": {
+        "status": "voided", "voided_at": when or datetime.utcnow(), "voided_reason": reason, "voided_source": source, "voided_found_by": found_by}})
+
+
+async def _active_play_row(db, order_id: Optional[str], token: Optional[str]) -> Optional[Dict[str, Any]]:
+    q = {"source": "play", "status": "active"}
+    row = await db.subscriptions.find_one({**q, "txn_id": order_id}, {"_id": 0}) if order_id else None
+    if not row and token:
+        row = await db.subscriptions.find_one({**q, "purchase_token": token}, {"_id": 0})
+    return row
+
+
+async def google_refund_confirmed(order_id: Optional[str], token: Optional[str], product_id: Optional[str], since_ms: int) -> bool:
+    """Never trust a notice by itself: it counts only if Google's voided list (since since_ms) has this order/token, or Google's
+    purchase record shows it cancelled."""
+    from app.utils import store_verify as sv
+    page = ""
+    while True:
+        res = await sv.google_voided(since_ms, page)
+        for v in res["items"]:
+            if (order_id and v.get("orderId") == order_id) or (token and v.get("purchaseToken") == token):
+                return True
+        page = res["next"]
+        if not page:
+            break
+    if product_id and token:
+        rec = await sv.google_purchase(product_id, token)
+        return rec.get("purchaseState") == 1
+    return False
+
+
+async def handle_google_notice(db, note: Dict[str, Any], now_ms: Optional[int] = None) -> Dict[str, Any]:
+    """One Play real-time developer notification (already authenticated). Logs every notice in payment_events (shown on the admin
+    dashboard) and ends Pro only for a refund/void that Google confirms. Returns what happened, for the log and the response."""
+    from app.config import settings
+    from app.utils import purchases as pu
+    now_ms = now_ms or int(datetime.utcnow().timestamp() * 1000)
+    pkg = note.get("packageName")
+    if settings.google_play_package and pkg != settings.google_play_package:
+        await pu.log_event(db, "rtdn_other_app", "google", None, None, None, str(pkg)[:100])
+        return {"ignored": "other app"}
+    if note.get("testNotification") is not None:
+        await pu.log_event(db, "rtdn_test", "google", None, None, None, "Play Console test notification")
+        return {"test": True}
+    otp = note.get("oneTimeProductNotification")
+    if otp:
+        kind = {1: "PURCHASED", 2: "CANCELED"}.get(otp.get("notificationType"), str(otp.get("notificationType")))
+        row = await _active_play_row(db, None, otp.get("purchaseToken"))
+        await pu.log_event(db, "rtdn_one_time", "google", row and row["user_id"], row and row.get("txn_id"), otp.get("sku"), kind)
+        return {"one_time": kind}
+    vp = note.get("voidedPurchaseNotification")
+    if not vp:
+        await pu.log_event(db, "rtdn_unknown", "google", None, None, None, ",".join(sorted(note.keys()))[:200])
+        return {"ignored": "unknown type"}
+    order_id, token = vp.get("orderId"), vp.get("purchaseToken")
+    row = await _active_play_row(db, order_id, token)
+    if not row:
+        await pu.log_event(db, "void_no_match", "google", None, order_id, None, f"refundType={vp.get('refundType')}")
+        return {"voided": False, "reason": "no active purchase"}
+    event_ms = int(note.get("eventTimeMillis") or now_ms)
+    since = max(event_ms - 3600_000, now_ms - VOIDED_WINDOW_MS + 60_000)
+    if not await google_refund_confirmed(order_id, token, row.get("product_id"), since):
+        await pu.log_event(db, "void_unconfirmed", "google", row["user_id"], row.get("txn_id"), row.get("product_id"), "hourly check will retry")
+        return {"voided": False, "reason": "not confirmed by Google yet"}
+    await _void_row(db, row, datetime.utcfromtimestamp(event_ms / 1000), f"refundType={vp.get('refundType')}", "rtdn", "instant_notice")
+    await recompute_pro_until(db, row["user_id"])
+    await pu.log_event(db, "sub_voided", "google", row["user_id"], row.get("txn_id"), row.get("product_id"), "instant notice")
+    return {"voided": True}
+
+
+async def scan_recent_play(db, days: int = 3) -> Dict[str, Any]:
+    """Order-status scan: ask Google about every active Play purchase of the last `days` days; a cancelled/refunded one is voided."""
+    from app.utils import purchases as pu
+    from app.utils import store_verify as sv
+    since = datetime.utcnow() - timedelta(days=days)
+    checked, voided, users = 0, 0, set()
+    async for row in db.subscriptions.find({"source": "play", "status": "active", "created_at": {"$gte": since},
+                                            "purchase_token": {"$exists": True}, "product_id": {"$exists": True}}, {"_id": 0}):
+        checked += 1
+        rec = await sv.google_purchase(row["product_id"], row["purchase_token"])
+        if rec.get("purchaseState") == 1:
+            await _void_row(db, row, None, "purchaseState=1", "order_scan", "hourly_order_scan")
+            await pu.log_event(db, "sub_voided", "google", row["user_id"], row.get("txn_id"), row.get("product_id"), "hourly check (order scan)")
+            voided += 1
+            users.add(row["user_id"])
+    for uid in users:
+        await recompute_pro_until(db, uid)
+    return {"checked": checked, "voided": voided, "users": len(users)}
+
+
+async def hourly_store_check(db) -> Dict[str, Any]:
+    """Backup for missed notices (cron, hourly): Google's voided list + the order-status scan. Runs whether or not payments are
+    switched on. Writes one payment_events line (stage hourly_check) with the counts, or hourly_check_failed."""
+    from app.config import settings
+    from app.utils import purchases as pu
+    if not (settings.google_play_package and settings.google_play_service_account_json):
+        return {"skipped": "Google Play not configured"}
+    try:
+        out = {"voided_list": await sync_google_voided(db), "order_scan": await scan_recent_play(db)}
+    except Exception as e:
+        await pu.log_event(db, "hourly_check_failed", "google", None, None, None, repr(e)[:300])
+        raise
+    n = out["voided_list"]["voided"] + out["order_scan"]["voided"]
+    await pu.log_event(db, "hourly_check", "google", None, None, None,
+                       f"voided {n} (list {out['voided_list']['checked']} checked, scan {out['order_scan']['checked']} checked)")
+    return out
+
+
 async def sync_google_voided(db, now_ms: Optional[int] = None) -> Dict[str, Any]:
     """Pull Google's voided purchases since the stored cursor (sub_meta {_id: "google_voided", last_ms}), mark the matching
     Play subscription rows voided (match by order id = txn_id, else by purchase_token) and recompute those users' pro_until
     from their remaining grants. Safe to run again. Returns {checked, voided, users, cursor_ms}."""
+    from app.utils import purchases as pu
     from app.utils import store_verify as sv
     now_ms = now_ms or int(datetime.utcnow().timestamp() * 1000)
     meta = await db.sub_meta.find_one({"_id": "google_voided"}) or {}
@@ -317,17 +427,11 @@ async def sync_google_voided(db, now_ms: Optional[int] = None) -> Dict[str, Any]
             checked += 1
             vt = int(v.get("voidedTimeMillis") or 0)
             newest = max(newest, vt)
-            q = {"source": "play", "status": "active"}
-            row = None
-            if v.get("orderId"):
-                row = await db.subscriptions.find_one({**q, "txn_id": v["orderId"]}, {"_id": 0})
-            if not row and v.get("purchaseToken"):
-                row = await db.subscriptions.find_one({**q, "purchase_token": v["purchaseToken"]}, {"_id": 0})
+            row = await _active_play_row(db, v.get("orderId"), v.get("purchaseToken"))
             if not row:
                 continue
-            await db.subscriptions.update_one({"id": row["id"]}, {"$set": {
-                "status": "voided", "voided_at": datetime.utcfromtimestamp(vt / 1000) if vt else datetime.utcnow(),
-                "voided_reason": v.get("voidedReason"), "voided_source": v.get("voidedSource")}})
+            await _void_row(db, row, datetime.utcfromtimestamp(vt / 1000) if vt else None, v.get("voidedReason"), v.get("voidedSource"), "hourly_voided_list")
+            await pu.log_event(db, "sub_voided", "google", row["user_id"], row.get("txn_id"), row.get("product_id"), "hourly check (voided list)")
             voided += 1
             users.add(row["user_id"])
         page = res["next"]

@@ -72,6 +72,51 @@ async def google_voided(start_ms: int, page_token: str = "") -> Dict[str, Any]:
     return {"items": d.get("voidedPurchases") or [], "next": (d.get("tokenPagination") or {}).get("nextPageToken") or ""}
 
 
+async def google_purchase(product_id: str, purchase_token: str) -> Dict[str, Any]:
+    """Google's current record of one one-time purchase: {purchaseState (0 paid, 1 cancelled/refunded, 2 pending), orderId, ...};
+    {} when Google does not know the token."""
+    _need(settings.google_play_package, settings.google_play_service_account_json, name="Google Play")
+    base = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{settings.google_play_package}/purchases/products/{product_id}/tokens/{purchase_token}"
+    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        r = await c.get(base, headers={"Authorization": "Bearer " + await _google_access_token(c)})
+    if r.status_code in (400, 404, 410):
+        return {}
+    r.raise_for_status()
+    return r.json()
+
+
+GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+_certs: Dict[str, Any] = {"at": 0.0, "keys": None}
+
+
+async def _google_certs() -> Dict[str, Any]:
+    if not _certs["keys"] or time.time() - _certs["at"] > 3600:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+            r = await c.get(GOOGLE_CERTS_URL)
+        r.raise_for_status()
+        _certs.update(at=time.time(), keys=r.json())
+    return _certs["keys"]
+
+
+async def verify_pubsub_push(authorization: str) -> Dict[str, Any]:
+    """A Pub/Sub push carries 'Authorization: Bearer <Google-signed OIDC token>'. Accept it only if Google signed it, it is for our
+    push URL (audience) and was made for our push service account. Raises PurchaseError("not_configured" | "unauthorized")."""
+    _need(settings.google_rtdn_audience, settings.google_rtdn_push_email, name="Play notifications")
+    if not authorization.startswith("Bearer "):
+        raise PurchaseError("unauthorized", "missing token")
+    keys = await _google_certs()  # network trouble here propagates: the endpoint answers 503 and Pub/Sub retries
+    try:
+        claims = jwt.decode(authorization[7:], keys, algorithms=["RS256"], audience=settings.google_rtdn_audience,
+                            options={"verify_at_hash": False})
+    except Exception as e:
+        raise PurchaseError("unauthorized", f"bad token: {type(e).__name__}")
+    if claims.get("iss") not in ("https://accounts.google.com", "accounts.google.com"):
+        raise PurchaseError("unauthorized", "wrong issuer")
+    if claims.get("email") != settings.google_rtdn_push_email or not claims.get("email_verified"):
+        raise PurchaseError("unauthorized", "wrong sender")
+    return claims
+
+
 # ---- Apple App Store --------------------------------------------------------------------------------------------
 def _apple_jwt() -> str:
     now = int(time.time())

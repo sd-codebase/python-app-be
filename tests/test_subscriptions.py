@@ -697,3 +697,145 @@ def test_apple_refund_notification_ends_that_pro_only_if_apple_confirms(env, mon
     assert run(env.db.subscriptions.find_one({"txn_id": "111"}))["status"] == "voided"
     assert notify("REFUND", "111").json()["voided"] is False  # already voided: nothing more
     assert env.client.post("/api/subscriptions/apple/notify", json={"signedPayload": "not-a-jws-payload-at-all"}).status_code == 400
+
+
+# ---- Play real-time developer notifications + hourly check ---------------------------------------------------------
+import base64 as _b64  # noqa: E402
+import json as _json  # noqa: E402
+
+
+def _push(note):
+    return {"message": {"data": _b64.b64encode(_json.dumps(note).encode()).decode(), "messageId": "1"}, "subscription": "s"}
+
+
+@pytest.fixture
+def rtdn(env, monkeypatch):
+    monkeypatch.setattr(settings, "google_play_package", "com.jsleet.neetapp")
+    seen = {"voided_calls": 0, "voided": [], "state": {}}
+
+    async def auth(h):
+        if h != "Bearer good":
+            raise pu.PurchaseError("unauthorized", "bad token")
+        return {}
+
+    async def voided(start_ms, page_token=""):
+        seen["voided_calls"] += 1
+        return {"items": seen["voided"], "next": ""}
+
+    async def purchase(product, token):
+        return seen["state"].get(token, {})
+    monkeypatch.setattr(sv, "verify_pubsub_push", auth)
+    monkeypatch.setattr(sv, "google_voided", voided)
+    monkeypatch.setattr(sv, "google_purchase", purchase)
+    env.add_user()
+    run(su.grant(env.db, "u1", "m1", 30, "play", txn_id="GPA.1"))
+    run(env.db.subscriptions.update_one({"txn_id": "GPA.1"}, {"$set": {"purchase_token": "tok1", "product_id": "pro_1m"}}))
+    return seen
+
+
+def _stages(env):
+    return [e["stage"] for e in run(env.db.payment_events.find({}, {"_id": 0}).to_list(100))]
+
+
+VOID = {"packageName": "com.jsleet.neetapp", "eventTimeMillis": "1767225600000",
+        "voidedPurchaseNotification": {"purchaseToken": "tok1", "orderId": "GPA.1", "productType": 2, "refundType": 1}}
+
+
+def test_rtdn_rejects_unsigned_push(env, rtdn):
+    r = env.client.post("/api/subscriptions/google/notify", json=_push(VOID))
+    assert r.status_code == 401 and su.is_pro(env.user()) and "rtdn_rejected" in _stages(env)
+
+
+def test_rtdn_not_configured_is_503(env, monkeypatch):
+    monkeypatch.setattr(settings, "google_rtdn_audience", "")
+    r = env.client.post("/api/subscriptions/google/notify", json=_push(VOID), headers={"Authorization": "Bearer x"})
+    assert r.status_code == 503
+
+
+def test_rtdn_test_message_logged(env, rtdn):
+    r = env.client.post("/api/subscriptions/google/notify", json=_push({"packageName": "com.jsleet.neetapp", "testNotification": {"version": "1.0"}}),
+                        headers={"Authorization": "Bearer good"})
+    assert r.status_code == 200 and r.json()["test"] and "rtdn_test" in _stages(env)
+
+
+def test_rtdn_confirmed_refund_ends_pro(env, rtdn):
+    rtdn["voided"] = [{"orderId": "GPA.1", "purchaseToken": "tok1"}]
+    r = env.client.post("/api/subscriptions/google/notify", json=_push(VOID), headers={"Authorization": "Bearer good"})
+    assert r.status_code == 200 and r.json()["voided"]
+    assert env.user()["pro_until"] is None
+    row = run(env.db.subscriptions.find_one({"txn_id": "GPA.1"}))
+    assert row["status"] == "voided" and row["voided_found_by"] == "instant_notice"
+    # a repeat of the same notice changes nothing
+    r = env.client.post("/api/subscriptions/google/notify", json=_push(VOID), headers={"Authorization": "Bearer good"})
+    assert r.json()["voided"] is False and "void_no_match" in _stages(env)
+
+
+def test_rtdn_unconfirmed_refund_keeps_pro(env, rtdn):
+    r = env.client.post("/api/subscriptions/google/notify", json=_push(VOID), headers={"Authorization": "Bearer good"})
+    assert r.status_code == 200 and r.json()["voided"] is False and su.is_pro(env.user()) and "void_unconfirmed" in _stages(env)
+
+
+def test_rtdn_confirmed_by_purchase_state(env, rtdn):
+    rtdn["state"]["tok1"] = {"purchaseState": 1}
+    assert env.client.post("/api/subscriptions/google/notify", json=_push(VOID), headers={"Authorization": "Bearer good"}).json()["voided"]
+
+
+def test_rtdn_other_app_and_bad_message(env, rtdn):
+    other = dict(VOID, packageName="com.other")
+    assert env.client.post("/api/subscriptions/google/notify", json=_push(other), headers={"Authorization": "Bearer good"}).json()["ignored"]
+    bad = env.client.post("/api/subscriptions/google/notify", json={"message": {"data": "!!"}}, headers={"Authorization": "Bearer good"})
+    assert bad.status_code == 200 and su.is_pro(env.user())
+
+
+def test_rtdn_store_down_is_503(env, rtdn, monkeypatch):
+    async def down(start_ms, page_token=""):
+        raise httpx.ConnectError("down")
+    monkeypatch.setattr(sv, "google_voided", down)
+    r = env.client.post("/api/subscriptions/google/notify", json=_push(VOID), headers={"Authorization": "Bearer good"})
+    assert r.status_code == 503 and su.is_pro(env.user())
+
+
+def test_rtdn_one_time_logged(env, rtdn):
+    note = {"packageName": "com.jsleet.neetapp", "oneTimeProductNotification": {"notificationType": 1, "purchaseToken": "tok1", "sku": "pro_1m"}}
+    assert env.client.post("/api/subscriptions/google/notify", json=_push(note), headers={"Authorization": "Bearer good"}).json()["one_time"] == "PURCHASED"
+    ev = run(env.db.payment_events.find_one({"stage": "rtdn_one_time"}))
+    assert ev["user_id"] == "u1" and ev["detail"] == "PURCHASED"
+
+
+def test_hourly_check_voided_list_and_order_scan(env, rtdn, monkeypatch):
+    monkeypatch.setattr(settings, "google_play_service_account_json", "/x.json")
+    run(su.grant(env.db, "u1", "m3", 91, "play", txn_id="GPA.2"))
+    run(env.db.subscriptions.update_one({"txn_id": "GPA.2"}, {"$set": {"purchase_token": "tok2", "product_id": "pro_3m"}}))
+    rtdn["voided"] = [{"orderId": "GPA.1", "voidedTimeMillis": "1767225600000"}]
+    rtdn["state"]["tok2"] = {"purchaseState": 1}
+    out = run(su.hourly_store_check(env.db))
+    assert out["voided_list"]["voided"] == 1 and out["order_scan"]["voided"] == 1
+    assert env.user()["pro_until"] is None
+    st = _stages(env)
+    assert st.count("sub_voided") == 2 and "hourly_check" in st
+
+
+def test_hourly_check_skips_without_google(env, monkeypatch):
+    monkeypatch.setattr(settings, "google_play_package", "")
+    assert run(su.hourly_store_check(env.db)) == {"skipped": "Google Play not configured"}
+
+
+def test_verify_pubsub_push_checks_sender(monkeypatch):
+    monkeypatch.setattr(settings, "google_rtdn_audience", "https://api.example/notify")
+    monkeypatch.setattr(settings, "google_rtdn_push_email", "push@proj.iam.gserviceaccount.com")
+
+    async def certs():
+        return {"keys": []}
+    monkeypatch.setattr(sv, "_google_certs", certs)
+    for claims, code in (({"iss": "https://accounts.google.com", "email": "push@proj.iam.gserviceaccount.com", "email_verified": True}, None),
+                         ({"iss": "https://evil.com", "email": "push@proj.iam.gserviceaccount.com", "email_verified": True}, "unauthorized"),
+                         ({"iss": "accounts.google.com", "email": "other@x.com", "email_verified": True}, "unauthorized")):
+        monkeypatch.setattr(sv.jwt, "decode", lambda *a, _c=claims, **k: _c)
+        if code:
+            with pytest.raises(pu.PurchaseError) as e:
+                run(sv.verify_pubsub_push("Bearer t"))
+            assert e.value.code == code
+        else:
+            assert run(sv.verify_pubsub_push("Bearer t"))["email"].startswith("push@")
+    with pytest.raises(pu.PurchaseError):
+        run(sv.verify_pubsub_push("Basic x"))
