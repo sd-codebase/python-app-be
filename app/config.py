@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     # Payments (all empty until the owner provides them; a store/provider with no credentials refuses purchases)
     google_play_package: str = ""  # Android applicationId of this app
     google_play_service_account_json: str = ""  # path to the service-account key file
+    google_rtdn_audience: str = ""  # Play refund notices (Pub/Sub push): the push URL set as the subscription's OIDC audience
+    google_rtdn_push_email: str = ""  # the service account Pub/Sub signs those pushes as; both empty = endpoint refuses (503)
     apple_bundle_id: str = ""
     apple_issuer_id: str = ""
     apple_key_id: str = ""

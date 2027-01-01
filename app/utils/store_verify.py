@@ -72,6 +72,67 @@ async def google_voided(start_ms: int, page_token: str = "") -> Dict[str, Any]:
     return {"items": d.get("voidedPurchases") or [], "next": (d.get("tokenPagination") or {}).get("nextPageToken") or ""}
 
 
+async def google_purchase(product_id: str, purchase_token: str) -> Dict[str, Any]:
+    """Google's current record of one one-time purchase: {purchaseState (0 paid, 1 cancelled/refunded, 2 pending), orderId, ...};
+    {} when Google does not know the token."""
+    _need(settings.google_play_package, settings.google_play_service_account_json, name="Google Play")
+    base = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{settings.google_play_package}/purchases/products/{product_id}/tokens/{purchase_token}"
+    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        r = await c.get(base, headers={"Authorization": "Bearer " + await _google_access_token(c)})
+    if r.status_code in (400, 404, 410):
+        return {}
+    r.raise_for_status()
+    return r.json()
+
+
+async def refund_google(order_id: str) -> None:
+    """Refund a Play order and revoke the item (orders.refund, revoke=true). Needs the service account's Play permission
+    'Manage orders and subscriptions'. Raises PurchaseError("refund_refused") with Google's message when Google says no."""
+    _need(settings.google_play_package, settings.google_play_service_account_json, name="Google Play")
+    url = f"https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{settings.google_play_package}/orders/{order_id}:refund"
+    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        r = await c.post(url, params={"revoke": "true"}, headers={"Authorization": "Bearer " + await _google_access_token(c)})
+    if 400 <= r.status_code < 500:
+        try:
+            msg = r.json().get("error", {}).get("message") or r.text
+        except Exception:
+            msg = r.text
+        raise PurchaseError("refund_refused", f"Google: {str(msg)[:250]}")
+    r.raise_for_status()
+
+
+GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+_certs: Dict[str, Any] = {"at": 0.0, "keys": None}
+
+
+async def _google_certs() -> Dict[str, Any]:
+    if not _certs["keys"] or time.time() - _certs["at"] > 3600:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+            r = await c.get(GOOGLE_CERTS_URL)
+        r.raise_for_status()
+        _certs.update(at=time.time(), keys=r.json())
+    return _certs["keys"]
+
+
+async def verify_pubsub_push(authorization: str) -> Dict[str, Any]:
+    """A Pub/Sub push carries 'Authorization: Bearer <Google-signed OIDC token>'. Accept it only if Google signed it, it is for our
+    push URL (audience) and was made for our push service account. Raises PurchaseError("not_configured" | "unauthorized")."""
+    _need(settings.google_rtdn_audience, settings.google_rtdn_push_email, name="Play notifications")
+    if not authorization.startswith("Bearer "):
+        raise PurchaseError("unauthorized", "missing token")
+    keys = await _google_certs()  # network trouble here propagates: the endpoint answers 503 and Pub/Sub retries
+    try:
+        claims = jwt.decode(authorization[7:], keys, algorithms=["RS256"], audience=settings.google_rtdn_audience,
+                            options={"verify_at_hash": False})
+    except Exception as e:
+        raise PurchaseError("unauthorized", f"bad token: {type(e).__name__}")
+    if claims.get("iss") not in ("https://accounts.google.com", "accounts.google.com"):
+        raise PurchaseError("unauthorized", "wrong issuer")
+    if claims.get("email") != settings.google_rtdn_push_email or not claims.get("email_verified"):
+        raise PurchaseError("unauthorized", "wrong sender")
+    return claims
+
+
 # ---- Apple App Store --------------------------------------------------------------------------------------------
 def _apple_jwt() -> str:
     now = int(time.time())
@@ -189,6 +250,22 @@ async def create_razorpay_order(amount_rupees: int, receipt: str) -> Dict[str, A
         raise PurchaseError("order_failed", "Could not start the payment. Please try again.")
     d = r.json()
     return {"razorpay_order_id": d["id"], "amount": d["amount"], "currency": d["currency"], "key_id": settings.razorpay_key_id}
+
+
+async def refund_razorpay(payment_id: str, amount_rupees: int) -> Dict[str, Any]:
+    """Full refund of a captured Razorpay payment. Raises PurchaseError("refund_refused") with Razorpay's message."""
+    _need(settings.razorpay_key_id, settings.razorpay_key_secret, name="Online")
+    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        r = await c.post(f"https://api.razorpay.com/v1/payments/{payment_id}/refund", auth=(settings.razorpay_key_id, settings.razorpay_key_secret),
+                         json={"amount": int(amount_rupees) * 100})
+    if 400 <= r.status_code < 500:
+        try:
+            msg = r.json().get("error", {}).get("description") or r.text
+        except Exception:
+            msg = r.text
+        raise PurchaseError("refund_refused", f"Razorpay: {str(msg)[:250]}")
+    r.raise_for_status()
+    return {"refund_id": r.json().get("id")}
 
 
 def razorpay_checkout_signature_ok(order_id: str, payment_id: str, signature: str) -> bool:
