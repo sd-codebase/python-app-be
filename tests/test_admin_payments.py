@@ -93,3 +93,83 @@ def test_gateway_switches_are_saved_and_audited(monkeypatch):
     asyncio.run(P.save_gateways("neet", P.GatewaysBody(phonepe=True, razorpay=False), None, {"admin_id": "a1"}))
     assert saved["value"] == {"phonepe": True, "razorpay": False} and audits[0]["razorpay"] is False
     assert asyncio.run(P.gateways("neet"))["data"] == {"phonepe": True, "razorpay": False}
+
+
+# ---- Pro orders, summary, refund ---------------------------------------------------------------------------------
+from datetime import datetime as _dt  # noqa: E402
+
+import httpx as _httpx  # noqa: E402
+from mongomock_motor import AsyncMongoMockClient  # noqa: E402
+
+
+def _run(c):
+    return asyncio.new_event_loop().run_until_complete(c)
+
+
+@pytest.fixture
+def pro_db(monkeypatch):
+    db = AsyncMongoMockClient()["neet"]
+    now = _dt.utcnow()
+    _run(db.users.insert_one({"id": "u1", "full_name": "Asha", "whatsapp_number": "9876543210", "pro_until": None}))
+    _run(db.subscriptions.insert_many([
+        {"id": "s1", "user_id": "u1", "plan_id": "m1", "source": "play", "amount": 249, "status": "voided", "txn_id": "GPA.1", "created_at": now,
+         "purchase_token": "secret-tok", "voided_found_by": "hourly_voided_list"},
+        {"id": "s2", "user_id": "u1", "plan_id": "m3", "source": "play", "amount": 599, "status": "active", "txn_id": "GPA.2", "created_at": now},
+        {"id": "s3", "user_id": "u1", "plan_id": "trial", "source": "trial", "amount": 0, "status": "active", "txn_id": "trial:u1", "created_at": now}]))
+    _run(db.payment_events.insert_one({"id": "e1", "at": now, "stage": "hourly_check", "provider": "google", "detail": "voided 1"}))
+    monkeypatch.setattr(P, "app_db", lambda app: db)
+    audits = []
+
+    async def fake_audit(action, admin_id=None, request=None, **d):
+        audits.append((action, d))
+    monkeypatch.setattr(P, "audit", fake_audit)
+    return db, audits
+
+
+def test_pro_summary_counts_sales_and_refunds(pro_db):
+    d = _run(P.pro_summary("neet"))["data"]
+    assert d["all_time"]["play"] == {"count": 2, "rupees": 848, "refunded": 1, "refunded_rupees": 249}
+    assert d["last_check"]["stage"] == "hourly_check" and d["refund_available"] is True
+
+
+def test_pro_orders_lists_newest_hides_tokens_and_masks_phones(pro_db):
+    d = _run(P.pro_orders("neet", source=None, status=None, paid_only=True, page=1, size=20, show_phones=False))["data"]
+    assert d["total"] == 2 and all("purchase_token" not in r for r in d["items"])
+    assert "9876543210" not in str(d["items"]) and d["items"][0]["user_name"] == "Asha"
+
+
+def test_refund_calls_app_backend_and_audits(pro_db, monkeypatch):
+    _, audits = pro_db
+    monkeypatch.setattr(P, "_portal_key", lambda folder: "k")
+    seen = []
+
+    def handler(req):
+        seen.append(req)
+        return _httpx.Response(200, json={"refunded": True, "user_id": "u1", "pro_until": None})
+    real = _httpx.AsyncClient
+    monkeypatch.setattr(_httpx, "AsyncClient", lambda **kw: real(transport=_httpx.MockTransport(handler)))
+    out = _run(P.refund_order("neet", P.RefundBody(txn_id="GPA.2", reason="test refund"), None, {"admin_id": "a1"}))
+    assert out["data"]["refunded"] and str(seen[0].url) == "http://127.0.0.1:8051/api/internal/subscriptions/refund"
+    assert seen[0].headers["x-portal-key"] == "k" and audits[0][0] == "pro_refund"
+
+
+def test_refund_refused_is_reported(pro_db, monkeypatch):
+    _, audits = pro_db
+    monkeypatch.setattr(P, "_portal_key", lambda folder: "k")
+    real = _httpx.AsyncClient
+    monkeypatch.setattr(_httpx, "AsyncClient", lambda **kw: real(transport=_httpx.MockTransport(
+        lambda r: _httpx.Response(502, json={"code": "refund_failed", "message": "Google: permission denied"}))))
+    with pytest.raises(HTTPException) as e:
+        _run(P.refund_order("neet", P.RefundBody(txn_id="GPA.2", reason="test refund"), None, {"admin_id": "a1"}))
+    assert "permission" in e.value.detail and audits[0][0] == "pro_refund_failed"
+
+
+def test_refund_without_key_or_order(pro_db, monkeypatch):
+    monkeypatch.setattr(P, "_portal_key", lambda folder: "")
+    with pytest.raises(HTTPException) as e:
+        _run(P.refund_order("neet", P.RefundBody(txn_id="GPA.2", reason="xyz"), None, {"admin_id": "a1"}))
+    assert e.value.status_code == 503
+    monkeypatch.setattr(P, "_portal_key", lambda folder: "k")
+    with pytest.raises(HTTPException) as e:
+        _run(P.refund_order("neet", P.RefundBody(txn_id="nope", reason="xyz"), None, {"admin_id": "a1"}))
+    assert e.value.status_code == 404

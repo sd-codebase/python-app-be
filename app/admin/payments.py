@@ -7,7 +7,12 @@ Reads use the read-only user; the few writes (credit adjustment, packs setting) 
   GET  /users/{id}/wallet       one student: balance, ledger, purchases, payment steps
   POST /users/{id}/adjust       add or take credits with a required reason (ledger row records the admin)
   GET/PUT /packs                the packs setting `credit_packs`
+  GET  /pro-summary             Pro sales and refunds by source (30 days, all time), last hourly refund check, switches
+  GET  /pro-orders              every Pro order (subscriptions), newest first, with its status and how a refund was found
+  POST /pro-orders/refund       refund one Play or website order (asks the app backend, which asks Google/Razorpay)
+Everything is shown whether or not the payment switches are on.
 """
+import os
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
@@ -22,6 +27,14 @@ from app.utils import credits as cr
 router = APIRouter(prefix="/apps/{app}/payments", tags=["admin-payments"], dependencies=[Depends(require_admin_session)])
 
 MS = 15000
+PROBLEM_STAGES = ["refused", "error", "webhook_bad_signature", "webhook_ignored", "consume_failed", "sub_refused", "rtdn_rejected",
+                  "void_unconfirmed", "hourly_check_failed", "refund_failed"]
+# app key -> (local port, folder under APPS_DIR) of its student backend, for the refund call
+APP_BACKENDS = {"jeemain": (8050, "python-app-be"), "neet": (8051, "neet-backend"), "jeeadvanced": (8052, "jeeadvanced-backend"),
+                "mpsc": (8053, "mpscgs-backend"), "mhtcetengineering": (8054, "mhtcetpcm-backend"), "mhtcetmedical": (8055, "mhtcetpcb-backend"),
+                "policebharti": (8056, "policebharti-backend")}
+APPS_DIR = os.environ.get("ADMIN_APPS_DIR", "/var/www/apps")
+PAID_SOURCES = ["play", "apple", "web"]
 PLATFORMS = ("ios", "android", "web")
 DEFAULT_PACKS = [
     {"id": "p99", "price": 99, "credits": {"ios": 200, "android": 250, "web": 300}},
@@ -54,7 +67,7 @@ async def summary(app: str):
         return {r["_id"]: {"count": r["count"], "rupees": r["rupees"], "credits": r["credits"]} for r in rows}
 
     wallets = await db.credit_wallets.aggregate([{"$group": {"_id": None, "users": {"$sum": 1}, "balance": {"$sum": "$balance"}}}], maxTimeMS=MS).to_list(1)
-    refused = await db.payment_events.count_documents({"stage": {"$in": ["refused", "error", "webhook_bad_signature", "webhook_ignored", "consume_failed"]}, "at": {"$gte": since}})
+    refused = await db.payment_events.count_documents({"stage": {"$in": PROBLEM_STAGES}, "at": {"$gte": since}})
     flags = {f["key"]: bool(f.get("enabled")) async for f in db.feature_flags.find({"key": {"$in": ["credits", "payments"]}}, {"_id": 0, "key": 1, "enabled": 1})}
     return {"data": {"last_30_days": await by_provider({"at": {"$gte": since}}), "all_time": await by_provider({}),
                      "wallets": {"users": (wallets[0]["users"] if wallets else 0), "balance": (wallets[0]["balance"] if wallets else 0)},
@@ -208,3 +221,93 @@ async def save_gateways(app: str, body: GatewaysBody, request: Request, session:
         {"key": "web_gateways"}, {"$set": {"key": "web_gateways", "type": "json", "value": value, "updated_at": datetime.utcnow()}, "$setOnInsert": {"enabled": True}}, upsert=True)
     await audit("web_gateways_saved", session["admin_id"], request, app=app, **value)
     return {"data": value}
+
+
+# ---- Pro (subscriptions) ----------------------------------------------------------------------------------------------
+async def _pro_totals(db, match: dict) -> Dict[str, Any]:
+    rows = await db.subscriptions.aggregate([{"$match": {**match, "status": {"$in": ["active", "voided"]}}},
+                                             {"$group": {"_id": {"source": "$source", "status": "$status"}, "count": {"$sum": 1}, "rupees": {"$sum": "$amount"}}}],
+                                            maxTimeMS=MS).to_list(50)
+    out: Dict[str, Any] = {}
+    for r in rows:
+        src, st = r["_id"].get("source") or "other", r["_id"].get("status")
+        o = out.setdefault(src, {"count": 0, "rupees": 0, "refunded": 0, "refunded_rupees": 0})
+        o["count"] += r["count"]
+        o["rupees"] += r["rupees"] or 0
+        if st == "voided":
+            o["refunded"] += r["count"]
+            o["refunded_rupees"] += r["rupees"] or 0
+    return out
+
+
+@router.get("/pro-summary")
+async def pro_summary(app: str):
+    db = app_db(app)
+    since = datetime.utcnow() - timedelta(days=30)
+    last = await db.payment_events.find_one({"stage": {"$in": ["hourly_check", "hourly_check_failed"]}}, {"_id": 0}, sort=[("at", -1)])
+    last_notice = await db.payment_events.find_one({"stage": {"$regex": "^rtdn_|^void_"}}, {"_id": 0}, sort=[("at", -1)])
+    flags = {f["key"]: bool(f.get("enabled")) async for f in db.feature_flags.find({"key": {"$in": ["payments", "subscriptions", "subscriptions_ios"]}},
+                                                                                     {"_id": 0, "key": 1, "enabled": 1})}
+    pro_now = await db.users.count_documents({"pro_until": {"$gt": datetime.utcnow()}}, maxTimeMS=MS)
+    return {"data": clean({"last_30_days": await _pro_totals(db, {"created_at": {"$gte": since}}), "all_time": await _pro_totals(db, {}),
+                           "pro_users_now": pro_now, "last_check": last, "last_notice": last_notice,
+                           "refund_available": app in APP_BACKENDS,
+                           "flags": {k: flags.get(k, False) for k in ("payments", "subscriptions", "subscriptions_ios")}})}
+
+
+@router.get("/pro-orders")
+async def pro_orders(app: str, source: Optional[str] = Query(None, pattern="^(play|apple|web|trial|admin|seat|code)$"),
+                     status: Optional[str] = Query(None, pattern="^(active|voided|cancelled|pending)$"),
+                     paid_only: bool = False, page: int = Query(1, ge=1, le=500), size: int = Query(20, ge=1, le=50), show_phones: bool = False):
+    db = app_db(app)
+    q: Dict[str, Any] = {}
+    if source:
+        q["source"] = source
+    elif paid_only:
+        q["source"] = {"$in": PAID_SOURCES}
+    if status:
+        q["status"] = status
+    total = await db.subscriptions.count_documents(q, maxTimeMS=MS)
+    rows = await db.subscriptions.find(q, {"_id": 0}).sort("created_at", -1).skip((page - 1) * size).limit(size).max_time_ms(MS).to_list(size)
+    return {"data": clean({"total": total, "items": await _with_users(db, rows)}, show_phones)}
+
+
+class RefundBody(BaseModel):
+    txn_id: str = Field(..., min_length=3, max_length=200)
+    reason: str = Field(..., min_length=3, max_length=200)
+
+
+def _portal_key(folder: str) -> str:
+    from dotenv import dotenv_values
+    try:
+        return dotenv_values(os.path.join(APPS_DIR, folder, ".env")).get("PORTAL_API_KEY") or ""
+    except Exception:
+        return ""
+
+
+@router.post("/pro-orders/refund")
+async def refund_order(app: str, body: RefundBody, request: Request, session: dict = Depends(require_admin_session)):
+    """The money goes back through Google Play or Razorpay and Pro from that order ends at once. App Store: not possible (Apple only)."""
+    import httpx
+    if app not in APP_BACKENDS:
+        raise HTTPException(status_code=404, detail="Unknown app")
+    port, folder = APP_BACKENDS[app]
+    key = _portal_key(folder)
+    if not key:
+        raise HTTPException(status_code=503, detail="Refunds work only on the server's admin (the app's key is not on this computer).")
+    row = await app_db(app).subscriptions.find_one({"txn_id": body.txn_id}, {"_id": 0, "user_id": 1, "amount": 1, "source": 1})
+    if not row:
+        raise HTTPException(status_code=404, detail="Order not found")
+    by = f"admin:{session['admin_id']}"
+    try:
+        async with httpx.AsyncClient(timeout=40) as c:
+            r = await c.post(f"http://127.0.0.1:{port}/api/internal/subscriptions/refund", headers={"X-Portal-Key": key},
+                             json={"txn_id": body.txn_id, "by": by, "reason": body.reason})
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="The app server did not answer. Nothing was refunded.")
+    d = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    await audit("pro_refund" if r.status_code == 200 else "pro_refund_failed", session["admin_id"], request, app=app, txn_id=body.txn_id,
+                user_id=row.get("user_id"), amount=row.get("amount"), source=row.get("source"), reason=body.reason, result=d.get("code") or r.status_code)
+    if r.status_code != 200:
+        raise HTTPException(status_code=400 if r.status_code < 500 else 502, detail=d.get("message") or "The refund did not go through.")
+    return {"data": d, "message": "Refunded. Pro from this order has ended."}
