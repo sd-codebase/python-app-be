@@ -80,19 +80,49 @@ def _apple_jwt() -> str:
                       key, algorithm="ES256", headers={"kid": settings.apple_key_id})
 
 
+APPLE_HOSTS = {"production": "api.storekit.itunes.apple.com", "sandbox": "api.storekit-sandbox.itunes.apple.com"}
+
+
+async def apple_transaction(transaction_id: str) -> Dict[str, Any]:
+    """Apple's own record of one transaction (App Store Server API, over TLS, so it is Apple's word): the decoded claims
+    plus "environment". Asks the configured environment first; a production server then also asks the sandbox (App Review
+    and TestFlight purchases live there), as Apple advises. Raises PurchaseError(invalid_purchase) when neither knows it."""
+    _need(settings.apple_bundle_id, settings.apple_issuer_id, settings.apple_key_id, settings.apple_private_key_path, name="App Store")
+    if not str(transaction_id or "").isdigit():
+        raise PurchaseError("invalid_purchase", "This purchase could not be verified.")
+    order = ["sandbox"] if settings.apple_environment == "sandbox" else ["production"] + (["sandbox"] if settings.apple_accept_sandbox else [])
+    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
+        for env in order:
+            r = await c.get(f"https://{APPLE_HOSTS[env]}/inApps/v1/transactions/{transaction_id}", headers={"Authorization": "Bearer " + _apple_jwt()})
+            if r.status_code in (400, 404):
+                continue
+            r.raise_for_status()
+            t = jwt.get_unverified_claims(r.json()["signedTransactionInfo"])
+            return {**t, "environment": env}
+    raise PurchaseError("invalid_purchase", "This purchase could not be verified.")
+
+
 async def verify_apple(product_id: str, transaction_id: str) -> Dict[str, Any]:
     """Looks the transaction up on Apple's own server (over TLS), so what comes back is Apple's word; we then check it is for this app and this product."""
-    _need(settings.apple_bundle_id, settings.apple_issuer_id, settings.apple_key_id, settings.apple_private_key_path, name="App Store")
-    host = "api.storekit-sandbox.itunes.apple.com" if settings.apple_environment == "sandbox" else "api.storekit.itunes.apple.com"
-    async with httpx.AsyncClient(timeout=TIMEOUT) as c:
-        r = await c.get(f"https://{host}/inApps/v1/transactions/{transaction_id}", headers={"Authorization": "Bearer " + _apple_jwt()})
-    if r.status_code in (400, 404):
-        raise PurchaseError("invalid_purchase", "This purchase could not be verified.")
-    r.raise_for_status()
-    t = jwt.get_unverified_claims(r.json()["signedTransactionInfo"])
+    t = await apple_transaction(transaction_id)
     if t.get("bundleId") != settings.apple_bundle_id or t.get("productId") != product_id or t.get("revocationDate"):
         raise PurchaseError("invalid_purchase", "This purchase does not match this app.")
     return {"txn_id": str(t["transactionId"])}
+
+
+async def verify_apple_pro(product_id: str, transaction_id: str, account_token: str) -> Dict[str, Any]:
+    """A Pro purchase on iPhone: Apple's record must be this app, this product, not refunded, and (when the app set one)
+    bought with this account's appAccountToken, so a purchase made while signed in to another account is refused.
+    Returns {txn_id, environment}."""
+    t = await apple_transaction(transaction_id)
+    if t.get("bundleId") != settings.apple_bundle_id or t.get("productId") != product_id:
+        raise PurchaseError("invalid_purchase", "This purchase does not match this app.")
+    if t.get("revocationDate"):
+        raise PurchaseError("not_paid", "This purchase was refunded or cancelled.")
+    token = str(t.get("appAccountToken") or "").lower()
+    if token and token != account_token.lower():
+        raise PurchaseError("invalid_purchase", "This purchase belongs to a different account.")
+    return {"txn_id": str(t["transactionId"]), "environment": t["environment"]}
 
 
 # ---- PhonePe (web) ---------------------------------------------------------------------------------------------

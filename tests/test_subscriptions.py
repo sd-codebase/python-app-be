@@ -545,3 +545,145 @@ def test_google_voided_request(monkeypatch):
     u = seen[0].url
     assert u.path.endswith("/applications/com.example.app/purchases/voidedpurchases")
     assert u.params["startTime"] == "123" and u.params["token"] == "pg" and seen[0].headers["authorization"] == "Bearer tkn"
+
+
+# ---- iPhone (App Store) ----------------------------------------------------------------------------------------------
+UID_A = "3f2b6c1e-8d4a-4f7b-9c2e-1a2b3c4d5e6f"
+UID_B = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+IOS = {"X-App-Platform": "ios", "X-App-Version": "1.4.2"}
+
+
+def _jws(claims):
+    from jose import jwt as jj
+    return jj.encode(claims, "k", algorithm="HS256")
+
+
+def ios_flag(env, on=True):
+    run(env.db.feature_flags.update_one({"key": "subscriptions_ios"}, {"$set": {"key": "subscriptions_ios", "enabled": on}}, upsert=True))
+
+
+def test_iphone_never_pro_gated_until_ios_switch(env):
+    env.add_user(uid=UID_A)
+    env.user_id = UID_A
+    env.flag()
+    assert env.client.get("/api/subscriptions/me", headers=IOS).json()["data"] == {"enabled": False}
+    assert env.client.get("/api/subscriptions/me", headers={"X-App-Platform": "android"}).json()["data"]["enabled"] is True
+    assert env.client.get("/api/subscriptions/me").json()["data"]["enabled"] is True  # web sends no platform
+    ios_flag(env)
+    d = env.client.get("/api/subscriptions/me", headers=IOS).json()["data"]
+    assert d["enabled"] is True and d["apple_account_token"] == UID_A
+    ios_flag(env, False)
+    env.flag(False)
+    assert env.client.get("/api/subscriptions/me", headers=IOS).json()["data"] == {"enabled": False}
+
+
+def test_apple_account_token_is_stable_uuid():
+    assert su.apple_account_token(UID_A.upper()) == UID_A
+    t = su.apple_account_token("legacy-id")
+    assert t == su.apple_account_token("legacy-id") and len(t) == 36
+
+
+def test_apple_grant_idempotent_and_account_checked(env, monkeypatch):
+    env.add_user(uid=UID_A)
+    env.add_user(uid=UID_B, phone="9876543211")
+    env.user_id = UID_A
+    env.flag()
+    ios_flag(env)
+    seen = []
+
+    async def verify(product, txn, token):
+        seen.append(token)
+        return {"txn_id": txn, "environment": "sandbox"}
+    monkeypatch.setattr(sv, "verify_apple_pro", verify)
+    a = env.client.post("/api/subscriptions/apple", json={"product_id": "pro_1y", "transaction_id": "2000000111"}, headers=IOS).json()["data"]
+    b = env.client.post("/api/subscriptions/apple", json={"product_id": "pro_1y", "transaction_id": "2000000111"}, headers=IOS).json()["data"]
+    assert a["plan_id"] == "y1" and not a["already"] and b["already"] and a["pro_until"] == b["pro_until"]
+    assert seen == [UID_A, UID_A]
+    sub = run(env.db.subscriptions.find_one({"txn_id": "2000000111"}))
+    assert (sub["source"], sub["amount"], sub["days"], sub["environment"], sub["product_id"]) == ("apple", 1499, 365, "sandbox", "pro_1y")
+    env.user_id = UID_B
+    r = env.client.post("/api/subscriptions/apple", json={"product_id": "pro_1y", "transaction_id": "2000000111"}, headers=IOS)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "already_used"
+    assert env.client.post("/api/subscriptions/apple", json={"product_id": "p99", "transaction_id": "1"}, headers=IOS).status_code == 400
+    assert env.client.post("/api/subscriptions/apple", json={"product_id": "pro_1m", "transaction_id": "abc"}, headers=IOS).status_code == 422
+
+
+def test_apple_refused_when_ios_switch_off(env, monkeypatch):
+    env.add_user(uid=UID_A)
+    env.user_id = UID_A
+    env.flag()
+    r = env.client.post("/api/subscriptions/apple", json={"product_id": "pro_1m", "transaction_id": "5"}, headers=IOS)
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "not_available"
+
+
+def test_verify_apple_pro_checks_apple_record(monkeypatch):
+    monkeypatch.setattr(settings, "apple_bundle_id", "com.jsleet.neet")
+    rec = {"bundleId": "com.jsleet.neet", "productId": "pro_1m", "transactionId": 77, "environment": "sandbox", "appAccountToken": UID_A}
+
+    async def fake(txn):
+        return dict(rec)
+    monkeypatch.setattr(sv, "apple_transaction", fake)
+    assert run(sv.verify_apple_pro("pro_1m", "77", UID_A)) == {"txn_id": "77", "environment": "sandbox"}
+    for bad, code in (({"appAccountToken": UID_B}, "invalid_purchase"), ({"productId": "pro_1y"}, "invalid_purchase"),
+                      ({"bundleId": "x"}, "invalid_purchase"), ({"revocationDate": 1}, "not_paid")):
+        rec.update(bad)
+        with pytest.raises(pu.PurchaseError) as e:
+            run(sv.verify_apple_pro("pro_1m", "77", UID_A))
+        assert e.value.code == code
+        rec.update({"appAccountToken": UID_A, "productId": "pro_1m", "bundleId": "com.jsleet.neet", "revocationDate": None})
+    rec.pop("appAccountToken")
+    assert run(sv.verify_apple_pro("pro_1m", "77", UID_A))["txn_id"] == "77"  # no token set by the app: accepted
+
+
+def test_apple_transaction_tries_production_then_sandbox(monkeypatch):
+    for k, v in (("apple_bundle_id", "b"), ("apple_issuer_id", "i"), ("apple_key_id", "k"), ("apple_private_key_path", "/x.p8"), ("apple_environment", "production")):
+        monkeypatch.setattr(settings, k, v)
+    monkeypatch.setattr(sv, "_apple_jwt", lambda: "tok")
+    hosts = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        if "sandbox" not in request.url.host:
+            return httpx.Response(404, json={"errorCode": 4040010})
+        return httpx.Response(200, json={"signedTransactionInfo": _jws({"transactionId": "9", "bundleId": "b"})})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(sv.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), timeout=kw.get("timeout")))
+    t = run(sv.apple_transaction("9"))
+    assert t["environment"] == "sandbox" and hosts == [sv.APPLE_HOSTS["production"], sv.APPLE_HOSTS["sandbox"]]
+    monkeypatch.setattr(settings, "apple_accept_sandbox", False)
+    hosts.clear()
+    with pytest.raises(pu.PurchaseError):
+        run(sv.apple_transaction("9"))
+    assert hosts == [sv.APPLE_HOSTS["production"]]
+    with pytest.raises(pu.PurchaseError):
+        run(sv.apple_transaction("9; drop"))
+
+
+def test_apple_refund_notification_ends_that_pro_only_if_apple_confirms(env, monkeypatch):
+    env.add_user(uid=UID_A)
+    monkeypatch.setattr(settings, "apple_bundle_id", "com.jsleet.neet")
+    run(su.grant(env.db, UID_A, "m1", 30, "apple", txn_id="111"))
+    run(su.grant(env.db, UID_A, "m3", 91, "play", txn_id="GPA.1"))
+    before = env.user(UID_A)["pro_until"]
+    apple = {"111": {"bundleId": "com.jsleet.neet", "productId": "pro_1m", "revocationDate": None}}
+
+    async def fake(txn):
+        if txn not in apple:
+            raise pu.PurchaseError("invalid_purchase", "x")
+        return dict(apple[txn])
+    monkeypatch.setattr(sv, "apple_transaction", fake)
+
+    def notify(ntype, txn):
+        return env.client.post("/api/subscriptions/apple/notify", json={"signedPayload": _jws({"notificationType": ntype, "data": {"signedTransactionInfo": _jws({"transactionId": txn})}})})
+    # a forged REFUND (Apple says not revoked) changes nothing
+    assert notify("REFUND", "111").json()["ignored"] == "not revoked"
+    assert env.user(UID_A)["pro_until"] == before
+    assert notify("CONSUMPTION_REQUEST", "111").json()["ignored"] == "CONSUMPTION_REQUEST"
+    assert notify("REFUND", "999").json()["ignored"] == "unknown transaction"
+    apple["111"]["revocationDate"] = 1767225600000
+    assert notify("REFUND", "111").json()["voided"] is True
+    after = env.user(UID_A)["pro_until"]
+    assert abs((before - after) - timedelta(days=30)) < timedelta(minutes=1)
+    assert run(env.db.subscriptions.find_one({"txn_id": "111"}))["status"] == "voided"
+    assert notify("REFUND", "111").json()["voided"] is False  # already voided: nothing more
+    assert env.client.post("/api/subscriptions/apple/notify", json={"signedPayload": "not-a-jws-payload-at-all"}).status_code == 400

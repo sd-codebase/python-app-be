@@ -1,5 +1,5 @@
 """Pro subscriptions (flag `subscriptions`, default OFF): plans, trial, Play one-time purchases, web (Razorpay) checkout with
-optional partner codes, the public plan list / code check for the /join page, and the Portal API used by the partners service.
+App Store purchases on iPhone (flag `subscriptions_ios` too), optional partner codes, the public plan list / code check for the /join page, and the Portal API used by the partners service.
 
 Settings (admin): sub_plans (json), sub_trial_days_early (10), sub_trial_days (5), sub_early_bird_until (ISO, "" = none).
 Env: PARTNERS_API_URL, PARTNERS_INTERNAL_KEY, PORTAL_API_KEY. Logic and storage: app/utils/subscriptions.py; prices: app/utils/sub_plans.py.
@@ -37,6 +37,15 @@ CODE_RE = r"^[A-Za-z0-9]{4,16}$"
 class PlayBody(BaseModel):
     product_id: str = Field(min_length=1, max_length=100)
     token: str = Field(min_length=5, max_length=4000)
+
+
+class AppleBody(BaseModel):
+    product_id: str = Field(min_length=1, max_length=100)
+    transaction_id: str = Field(min_length=1, max_length=40, pattern=r"^\d+$")
+
+
+class AppleNotification(BaseModel):
+    signedPayload: str = Field(min_length=20, max_length=200_000)
 
 
 class WebOrderBody(BaseModel):
@@ -100,6 +109,7 @@ async def my_subscription(request: Request, current_user: dict = Depends(get_cur
         "offer_card": {"show": bool(trial_available and not pro and not user.get("offer_dismissed_at"))},
         "plans": sp.public_plans(conf["plans"], conf["early"]),
         "history": await su.history(db, uid),
+        "apple_account_token": su.apple_account_token(uid),
     })
 
 
@@ -168,6 +178,82 @@ async def play_purchase(request: Request, body: PlayBody, current_user: dict = D
     except Exception as e:  # Pro is already granted; the app can call again to finish consuming
         await pu.log_event(db, "consume_failed", "google", uid, txn, body.product_id, repr(e)[:300])
     return APIResponse(message="OK", data={"pro": True, "pro_until": su.iso(res["pro_until"]), "plan_id": plan_id, "already": res["already"]})
+
+
+@router.post("/apple", response_model=APIResponse[Dict[str, Any]])
+@limiter.limit("20/minute")
+async def apple_purchase(request: Request, body: AppleBody, current_user: dict = Depends(get_current_active_user)):
+    """An App Store non-renewing subscription (pro_1m, pro_3m, pro_6m, pro_1y, pro_1y_early) bought on iPhone. Apple is asked
+    about the transaction; the days are added once per Apple transaction (a retry or a replay changes nothing). The app
+    finishes the transaction with Apple only after this returns."""
+    db = get_database()
+    await _need_on(db, current_user, request)
+    uid = su.account_id(current_user)
+    plan_id = sp.plan_for_product(body.product_id)
+    if not plan_id:
+        raise _err(400, "unknown_product", "Unknown product.")
+    conf = await su.load_config(db, current_user, request)
+    plan = sp.plan_by_id(conf["plans"], plan_id)
+    await pu.log_event(db, "sub_request_received", "apple", uid, body.transaction_id, body.product_id)
+    try:
+        v = await sv.verify_apple_pro(body.product_id, body.transaction_id, su.apple_account_token(uid))
+        txn = v["txn_id"]
+        await pu.log_event(db, "sub_store_verified", "apple", uid, txn, body.product_id, v["environment"])
+        amount = sp.sell_price(plan, body.product_id == sp.EARLY_PRODUCT_ID)
+        res = await su.grant(db, uid, plan_id, plan["days"], "apple", txn_id=txn, amount=amount)
+    except pu.PurchaseError as e:
+        await pu.log_event(db, "sub_refused", "apple", uid, body.transaction_id, body.product_id, f"{e.code}: {e.message}")
+        raise _err(402 if e.code == "not_paid" else 503 if e.code == "not_configured" else 400, e.code, e.message)
+    except su.GrantError as e:
+        await pu.log_event(db, "sub_refused", "apple", uid, body.transaction_id, body.product_id, f"{e.code}: {e.message}")
+        raise _err(409 if e.code == "already_used" else 400, e.code, e.message)
+    except Exception as e:
+        await pu.log_event(db, "error", "apple", uid, body.transaction_id, body.product_id, repr(e)[:300])
+        raise _err(502, "store_unreachable", "Could not reach the store. Try again in a moment.")
+    await db.subscriptions.update_one({"txn_id": txn}, {"$set": {"product_id": body.product_id, "environment": v["environment"]}})
+    await pu.log_event(db, "sub_granted", "apple", uid, txn, body.product_id, f"{plan_id}, already={res['already']}")
+    return APIResponse(message="OK", data={"pro": True, "pro_until": su.iso(res["pro_until"]), "plan_id": plan_id, "already": res["already"]})
+
+
+APPLE_VOID_TYPES = {"REFUND", "REVOKE"}
+
+
+@router.post("/apple/notify")
+@limiter.limit("120/minute")
+async def apple_notification(request: Request, body: AppleNotification):
+    """App Store Server Notifications V2 (URL set in App Store Connect > App Information). Only refunds and revokes matter:
+    the payload is NOT trusted; its transaction id is looked up with Apple again and Pro ends only if Apple's own record
+    shows it revoked. Answers 200 for anything else so Apple stops retrying; 503 when Apple cannot be asked (Apple retries)."""
+    from jose import jwt as jose_jwt
+    try:
+        claims = jose_jwt.get_unverified_claims(body.signedPayload)
+    except Exception:
+        return JSONResponse(status_code=400, content={"code": "bad_payload"})
+    ntype = str(claims.get("notificationType") or "")
+    if ntype not in APPLE_VOID_TYPES:
+        return {"ok": True, "ignored": ntype}
+    try:
+        info = jose_jwt.get_unverified_claims((claims.get("data") or {}).get("signedTransactionInfo") or "")
+        txn_id = str(info.get("transactionId") or "")
+    except Exception:
+        return JSONResponse(status_code=400, content={"code": "bad_payload"})
+    if not txn_id.isdigit():
+        return {"ok": True, "ignored": "no transaction"}
+    db = get_database()
+    try:
+        t = await sv.apple_transaction(txn_id)
+    except pu.PurchaseError as e:
+        if e.code == "not_configured":
+            return JSONResponse(status_code=503, content={"code": e.code})
+        return {"ok": True, "ignored": "unknown transaction"}
+    except Exception as e:
+        await pu.log_event(db, "error", "apple", None, txn_id, None, "notify: " + repr(e)[:280])
+        return JSONResponse(status_code=503, content={"code": "store_unreachable"})
+    if t.get("bundleId") != settings.apple_bundle_id or not t.get("revocationDate"):
+        return {"ok": True, "ignored": "not revoked"}
+    uid = await su.void_apple(db, txn_id, f"{ntype}:{t.get('revocationReason')}")
+    await pu.log_event(db, "sub_voided" if uid else "void_no_match", "apple", uid, txn_id, t.get("productId"), ntype)
+    return {"ok": True, "voided": bool(uid)}
 
 
 # ---- web checkout (Razorpay) --------------------------------------------------------------------------------------
