@@ -117,6 +117,21 @@ def product_id(plan: Dict[str, Any], early: bool) -> str:
     return PRODUCT_IDS[plan["id"]]
 
 
+def apple_product_id(base: str, bundle_id: str) -> str:
+    """App Store product ids are unique across the whole Apple developer account, so on iPhone every app's products carry its
+    bundle id: com.jsleet.neet.pro_1m. Google Play keeps the plain ids."""
+    return f"{bundle_id}.{base}"
+
+
+def apple_base_product(product: str, bundle_id: str) -> Optional[str]:
+    """pro_1m from com.jsleet.neet.pro_1m; None when the id is not one of this app's App Store products."""
+    prefix = f"{bundle_id}."
+    if not bundle_id or not product.startswith(prefix):
+        return None
+    base = product[len(prefix):]
+    return base if plan_for_product(base) else None
+
+
 def plan_for_product(product: str) -> Optional[str]:
     if product == EARLY_PRODUCT_ID:
         return "y1"

@@ -20,6 +20,7 @@ from app.config import settings
 from app.utils import sub_plans as sp
 
 FLAG = "subscriptions"
+IOS_FLAG = "subscriptions_ios"  # iPhone gets Pro only when this is on too (Apple in-app purchase approved); default OFF
 PARTNERS_TIMEOUT = 8.0
 
 
@@ -51,7 +52,21 @@ async def subs_on(db, user: Optional[dict], request: Optional[Request] = None) -
     u = {"id": account_id(user)} if user and user.get("id") else None
     # Owner rule (2027-01-01): the Pro flow starts only when BOTH `payments` and `subscriptions` are on; until then
     # the current flow (watch an ad, then test/review) stays exactly as it is.
+    # iPhone (2027-01-01): Pro there is sold only through Apple, so iPhone requests are never Pro-gated until `subscriptions_ios`
+    # is on as well; otherwise an iPhone user could be refused a test with no way to buy.
+    if (p or "") == "ios" and not await flag_on(db, IOS_FLAG, u, v, p):
+        return False
     return await flag_on(db, "payments", u, v, p) and await flag_on(db, FLAG, u, v, p)
+
+
+def apple_account_token(account: str) -> str:
+    """The appAccountToken (a UUID) the iPhone app sets on a Pro purchase: the account id itself when it is a UUID
+    (every account made by /auth is), else a stable UUID made from it."""
+    from uuid import UUID, uuid5, NAMESPACE_URL
+    try:
+        return str(UUID(str(account)))
+    except ValueError:
+        return str(uuid5(NAMESPACE_URL, "entrancemocktest:" + str(account)))
 
 
 def is_pro(user: Optional[dict], now: Optional[datetime] = None) -> bool:
@@ -256,6 +271,17 @@ async def partners_report_sale(payment_id: str, plan_id: str, code: str, price: 
 
 # ---- Google refunds / voided purchases ----------------------------------------------------------------------------
 VOIDED_WINDOW_MS = 30 * 24 * 3600 * 1000  # Google returns at most the last 30 days
+
+
+async def void_apple(db, transaction_id: str, reason: str) -> Optional[str]:
+    """End the Pro of one App Store purchase (Apple refunded or revoked it): mark the row voided and recompute that user's
+    pro_until from the grants left. Returns the user id, or None when no active App Store row has this transaction."""
+    row = await db.subscriptions.find_one({"source": "apple", "status": "active", "txn_id": str(transaction_id)}, {"_id": 0})
+    if not row:
+        return None
+    await db.subscriptions.update_one({"id": row["id"]}, {"$set": {"status": "voided", "voided_at": datetime.utcnow(), "voided_reason": reason, "voided_source": "apple"}})
+    await recompute_pro_until(db, row["user_id"])
+    return row["user_id"]
 
 
 def replay_pro_until(rows: List[Dict[str, Any]]) -> Optional[datetime]:

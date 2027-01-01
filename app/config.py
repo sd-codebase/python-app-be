@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     apple_key_id: str = ""
     apple_private_key_path: str = ""  # the .p8 file
     apple_environment: str = "production"  # or "sandbox"
+    # Pro on iPhone: App Review and TestFlight buy in Apple's sandbox, so a production server also accepts sandbox purchases
+    # (Apple's advice: ask production first, then sandbox). Set false to accept production purchases only.
+    apple_accept_sandbox: bool = True
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
     razorpay_webhook_secret: str = ""
