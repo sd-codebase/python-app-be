@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.admin.auth import audit, require_admin_session
-from app.admin.db import app_db, edit_db
+from app.admin.db import any_app_db, app_db, edit_db
 from app.admin.safe import clean
 from app.utils import credits as cr
 
@@ -32,7 +32,9 @@ PROBLEM_STAGES = ["refused", "error", "webhook_bad_signature", "webhook_ignored"
 # app key -> (local port, folder under APPS_DIR) of its student backend, for the refund call
 APP_BACKENDS = {"jeemain": (8050, "python-app-be"), "neet": (8051, "neet-backend"), "jeeadvanced": (8052, "jeeadvanced-backend"),
                 "mpsc": (8053, "mpscgs-backend"), "mhtcetengineering": (8054, "mhtcetpcm-backend"), "mhtcetmedical": (8055, "mhtcetpcb-backend"),
-                "policebharti": (8056, "policebharti-backend")}
+                "policebharti": (8056, "policebharti-backend"),
+                # School apps: only the Pro orders, summary and refund below use them
+                "std4": (8057, "scholarship4-backend"), "std7": (8058, "scholarship7-backend"), "std18": (8059, "school18-backend")}
 APPS_DIR = os.environ.get("ADMIN_APPS_DIR", "/var/www/apps")
 PAID_SOURCES = ["play", "apple", "web"]
 PLATFORMS = ("ios", "android", "web")
@@ -242,7 +244,7 @@ async def _pro_totals(db, match: dict) -> Dict[str, Any]:
 
 @router.get("/pro-summary")
 async def pro_summary(app: str):
-    db = app_db(app)
+    db = any_app_db(app)
     since = datetime.utcnow() - timedelta(days=30)
     last = await db.payment_events.find_one({"stage": {"$in": ["hourly_check", "hourly_check_failed"]}}, {"_id": 0}, sort=[("at", -1)])
     last_notice = await db.payment_events.find_one({"stage": {"$regex": "^rtdn_|^void_"}}, {"_id": 0}, sort=[("at", -1)])
@@ -259,7 +261,7 @@ async def pro_summary(app: str):
 async def pro_orders(app: str, source: Optional[str] = Query(None, pattern="^(play|apple|web|trial|admin|seat|code)$"),
                      status: Optional[str] = Query(None, pattern="^(active|voided|cancelled|pending)$"),
                      paid_only: bool = False, page: int = Query(1, ge=1, le=500), size: int = Query(20, ge=1, le=50), show_phones: bool = False):
-    db = app_db(app)
+    db = any_app_db(app)
     q: Dict[str, Any] = {}
     if source:
         q["source"] = source
@@ -295,7 +297,7 @@ async def refund_order(app: str, body: RefundBody, request: Request, session: di
     key = _portal_key(folder)
     if not key:
         raise HTTPException(status_code=503, detail="Refunds work only on the server's admin (the app's key is not on this computer).")
-    row = await app_db(app).subscriptions.find_one({"txn_id": body.txn_id}, {"_id": 0, "user_id": 1, "amount": 1, "source": 1})
+    row = await any_app_db(app).subscriptions.find_one({"txn_id": body.txn_id}, {"_id": 0, "user_id": 1, "amount": 1, "source": 1})
     if not row:
         raise HTTPException(status_code=404, detail="Order not found")
     by = f"admin:{session['admin_id']}"

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends
 
 from app.admin.auth import IST, require_admin_session
-from app.admin.db import APPS, app_db
+from app.admin.db import APPS, SCHOOL_APPS, app_db
 from app.admin.questions import load_snapshot
 from app.admin.safe import clean
 
@@ -42,8 +42,12 @@ async def _numbers(db) -> dict:
 
 
 @router.get("/apps")
-async def apps():
-    return {"data": [{"key": k, "name": v[0], "render_app": v[2]} for k, v in APPS.items()]}
+async def apps(with_school: bool = False):
+    """with_school: also the 3 school apps, for the Payments page (Pro orders and refunds only)."""
+    rows = [{"key": k, "name": v[0], "render_app": v[2]} for k, v in APPS.items()]
+    if with_school:
+        rows += [{"key": k, "name": v[0], "render_app": v[2], "school": True} for k, v in SCHOOL_APPS.items()]
+    return {"data": rows}
 
 
 @router.get("/all-apps")
