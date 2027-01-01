@@ -118,6 +118,7 @@ def pro_db(monkeypatch):
         {"id": "s3", "user_id": "u1", "plan_id": "trial", "source": "trial", "amount": 0, "status": "active", "txn_id": "trial:u1", "created_at": now}]))
     _run(db.payment_events.insert_one({"id": "e1", "at": now, "stage": "hourly_check", "provider": "google", "detail": "voided 1"}))
     monkeypatch.setattr(P, "app_db", lambda app: db)
+    monkeypatch.setattr(P, "any_app_db", lambda app: db)
     audits = []
 
     async def fake_audit(action, admin_id=None, request=None, **d):
@@ -173,3 +174,37 @@ def test_refund_without_key_or_order(pro_db, monkeypatch):
     with pytest.raises(HTTPException) as e:
         _run(P.refund_order("neet", P.RefundBody(txn_id="nope", reason="xyz"), None, {"admin_id": "a1"}))
     assert e.value.status_code == 404
+
+
+def test_school_apps_have_refund_backends():
+    assert P.APP_BACKENDS["std4"] == (8057, "scholarship4-backend")
+    assert P.APP_BACKENDS["std7"] == (8058, "scholarship7-backend")
+    assert P.APP_BACKENDS["std18"] == (8059, "school18-backend")
+    from app.admin.db import ALL_APPS
+    assert set(P.APP_BACKENDS) == set(ALL_APPS)
+
+
+def test_school_refund_calls_school_backend(pro_db, monkeypatch):
+    monkeypatch.setattr(P, "_portal_key", lambda folder: "k" if folder == "school18-backend" else "")
+    seen = []
+
+    def handler(r):
+        seen.append(r)
+        return _httpx.Response(200, json={"refunded": True})
+    real = _httpx.AsyncClient
+    monkeypatch.setattr(_httpx, "AsyncClient", lambda **kw: real(transport=_httpx.MockTransport(handler), **kw))
+    _run(P.refund_order("std18", P.RefundBody(txn_id="GPA.2", reason="test refund"), None, {"admin_id": "a1"}))
+    assert str(seen[0].url) == "http://127.0.0.1:8059/api/internal/subscriptions/refund"
+
+
+def test_pro_summary_refund_available_for_school(pro_db):
+    d = _run(P.pro_summary("std7"))["data"]
+    assert d["refund_available"] is True
+
+
+def test_apps_list_adds_school_apps_only_when_asked():
+    from app.admin import overview as O
+    plain = _run(O.apps())["data"]
+    both = _run(O.apps(with_school=True))["data"]
+    assert len(plain) == 7 and not any(a.get("school") for a in plain)
+    assert [a["key"] for a in both if a.get("school")] == ["std4", "std7", "std18"]
