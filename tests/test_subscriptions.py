@@ -570,8 +570,15 @@ def test_iphone_never_pro_gated_until_ios_switch(env):
     assert env.client.get("/api/subscriptions/me", headers={"X-App-Platform": "android"}).json()["data"]["enabled"] is True
     assert env.client.get("/api/subscriptions/me").json()["data"]["enabled"] is True  # web sends no platform
     ios_flag(env)
-    d = env.client.get("/api/subscriptions/me", headers=IOS).json()["data"]
+    settings.apple_bundle_id, old = "com.jsleet.neet", settings.apple_bundle_id
+    try:
+        d = env.client.get("/api/subscriptions/me", headers=IOS).json()["data"]
+        a = env.client.get("/api/subscriptions/me", headers={"X-App-Platform": "android"}).json()["data"]
+    finally:
+        settings.apple_bundle_id = old
     assert d["enabled"] is True and d["apple_account_token"] == UID_A
+    assert [p["product_id"] for p in d["plans"]] == ["com.jsleet.neet.pro_1m", "com.jsleet.neet.pro_3m", "com.jsleet.neet.pro_6m", "com.jsleet.neet.pro_1y"]
+    assert [p["product_id"] for p in a["plans"]] == ["pro_1m", "pro_3m", "pro_6m", "pro_1y"]
     ios_flag(env, False)
     env.flag(False)
     assert env.client.get("/api/subscriptions/me", headers=IOS).json()["data"] == {"enabled": False}
@@ -584,6 +591,7 @@ def test_apple_account_token_is_stable_uuid():
 
 
 def test_apple_grant_idempotent_and_account_checked(env, monkeypatch):
+    monkeypatch.setattr(settings, "apple_bundle_id", "com.jsleet.neet")
     env.add_user(uid=UID_A)
     env.add_user(uid=UID_B, phone="9876543211")
     env.user_id = UID_A
@@ -595,16 +603,18 @@ def test_apple_grant_idempotent_and_account_checked(env, monkeypatch):
         seen.append(token)
         return {"txn_id": txn, "environment": "sandbox"}
     monkeypatch.setattr(sv, "verify_apple_pro", verify)
-    a = env.client.post("/api/subscriptions/apple", json={"product_id": "pro_1y", "transaction_id": "2000000111"}, headers=IOS).json()["data"]
-    b = env.client.post("/api/subscriptions/apple", json={"product_id": "pro_1y", "transaction_id": "2000000111"}, headers=IOS).json()["data"]
+    a = env.client.post("/api/subscriptions/apple", json={"product_id": "com.jsleet.neet.pro_1y", "transaction_id": "2000000111"}, headers=IOS).json()["data"]
+    b = env.client.post("/api/subscriptions/apple", json={"product_id": "com.jsleet.neet.pro_1y", "transaction_id": "2000000111"}, headers=IOS).json()["data"]
     assert a["plan_id"] == "y1" and not a["already"] and b["already"] and a["pro_until"] == b["pro_until"]
     assert seen == [UID_A, UID_A]
     sub = run(env.db.subscriptions.find_one({"txn_id": "2000000111"}))
-    assert (sub["source"], sub["amount"], sub["days"], sub["environment"], sub["product_id"]) == ("apple", 1499, 365, "sandbox", "pro_1y")
+    assert (sub["source"], sub["amount"], sub["days"], sub["environment"], sub["product_id"]) == ("apple", 1499, 365, "sandbox", "com.jsleet.neet.pro_1y")
     env.user_id = UID_B
-    r = env.client.post("/api/subscriptions/apple", json={"product_id": "pro_1y", "transaction_id": "2000000111"}, headers=IOS)
+    r = env.client.post("/api/subscriptions/apple", json={"product_id": "com.jsleet.neet.pro_1y", "transaction_id": "2000000111"}, headers=IOS)
     assert r.status_code == 409 and r.json()["detail"]["code"] == "already_used"
     assert env.client.post("/api/subscriptions/apple", json={"product_id": "p99", "transaction_id": "1"}, headers=IOS).status_code == 400
+    for wrong in ("pro_1m", "com.jsleet.jeemains.pro_1m", "com.jsleet.neet.p99"):  # plain Play id, another app's, unknown
+        assert env.client.post("/api/subscriptions/apple", json={"product_id": wrong, "transaction_id": "1"}, headers=IOS).json()["detail"]["code"] == "unknown_product"
     assert env.client.post("/api/subscriptions/apple", json={"product_id": "pro_1m", "transaction_id": "abc"}, headers=IOS).status_code == 422
 
 

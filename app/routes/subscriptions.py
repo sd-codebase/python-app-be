@@ -88,6 +88,13 @@ def _code_ok(code: str) -> bool:
     return bool(re.match(CODE_RE, code))
 
 
+def _plans_for(request: Request, plans):
+    """iPhone gets this app's App Store product ids (bundle-id prefixed); everyone else the plain Play ids."""
+    if su.target(request)[1] == "ios" and settings.apple_bundle_id:
+        return [{**p, "product_id": sp.apple_product_id(p["product_id"], settings.apple_bundle_id)} for p in plans]
+    return plans
+
+
 # ---- the apps ---------------------------------------------------------------------------------------------------
 @router.get("/me", response_model=APIResponse[Dict[str, Any]])
 async def my_subscription(request: Request, current_user: dict = Depends(get_current_active_user)):
@@ -107,7 +114,7 @@ async def my_subscription(request: Request, current_user: dict = Depends(get_cur
         "trial": {"available": trial_available, "days": conf["trial_days"]},
         "early_bird": su.early_bird_block(conf),
         "offer_card": {"show": bool(trial_available and not pro and not user.get("offer_dismissed_at"))},
-        "plans": sp.public_plans(conf["plans"], conf["early"]),
+        "plans": _plans_for(request, sp.public_plans(conf["plans"], conf["early"])),
         "history": await su.history(db, uid),
         "apple_account_token": su.apple_account_token(uid),
     })
@@ -183,13 +190,14 @@ async def play_purchase(request: Request, body: PlayBody, current_user: dict = D
 @router.post("/apple", response_model=APIResponse[Dict[str, Any]])
 @limiter.limit("20/minute")
 async def apple_purchase(request: Request, body: AppleBody, current_user: dict = Depends(get_current_active_user)):
-    """An App Store non-renewing subscription (pro_1m, pro_3m, pro_6m, pro_1y, pro_1y_early) bought on iPhone. Apple is asked
+    """An App Store non-renewing subscription (<bundle id>.pro_1m, .pro_3m, .pro_6m, .pro_1y, .pro_1y_early) bought on iPhone. Apple is asked
     about the transaction; the days are added once per Apple transaction (a retry or a replay changes nothing). The app
     finishes the transaction with Apple only after this returns."""
     db = get_database()
     await _need_on(db, current_user, request)
     uid = su.account_id(current_user)
-    plan_id = sp.plan_for_product(body.product_id)
+    base = sp.apple_base_product(body.product_id, settings.apple_bundle_id)
+    plan_id = sp.plan_for_product(base) if base else None
     if not plan_id:
         raise _err(400, "unknown_product", "Unknown product.")
     conf = await su.load_config(db, current_user, request)
@@ -199,7 +207,7 @@ async def apple_purchase(request: Request, body: AppleBody, current_user: dict =
         v = await sv.verify_apple_pro(body.product_id, body.transaction_id, su.apple_account_token(uid))
         txn = v["txn_id"]
         await pu.log_event(db, "sub_store_verified", "apple", uid, txn, body.product_id, v["environment"])
-        amount = sp.sell_price(plan, body.product_id == sp.EARLY_PRODUCT_ID)
+        amount = sp.sell_price(plan, base == sp.EARLY_PRODUCT_ID)
         res = await su.grant(db, uid, plan_id, plan["days"], "apple", txn_id=txn, amount=amount)
     except pu.PurchaseError as e:
         await pu.log_event(db, "sub_refused", "apple", uid, body.transaction_id, body.product_id, f"{e.code}: {e.message}")
