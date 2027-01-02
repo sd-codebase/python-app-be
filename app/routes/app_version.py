@@ -44,6 +44,9 @@ async def version_gate(request: Request, call_next):
     version = request.headers.get("x-app-version")
     if version and request.method != "OPTIONS" and not path.startswith("/api/public/"):
         platform = (request.headers.get("x-app-platform") or "").lower() or None
+        # The web app is always the latest deploy; its version (sent since 2027-01) is never below a store minimum
+        if platform == "web":
+            return await call_next(request)
         minimum = await minimum_for(get_database(), version, platform)
         if minimum and version_lt(version, minimum):
             return JSONResponse(

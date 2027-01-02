@@ -29,7 +29,7 @@ APP_TIMEZONE = ZoneInfo("Asia/Kolkata")
 EXPORT_COLUMNS = [
     "client_ts", "received_at", "name", "category", "screen", "duration_ms",
     "user_id", "user_name", "whatsapp_number", "user_type", "pre_login", "linked_at",
-    "device_id", "session_id", "seq", "app_variant", "app_version", "platform", "ip",
+    "device_id", "session_id", "seq", "app_variant", "app_version", "app_build", "platform", "ip",
     "props",
 ]
 
@@ -81,6 +81,10 @@ async def ingest_activity_batch(
     now = datetime.utcnow()
     ip = get_client_ip(request)
     device = data.device.model_dump()
+    # The app also sends platform / version / build as headers on every request (web since 2027-01); fill what the body lacks
+    for field, header in (("platform", "x-app-platform"), ("app_version", "x-app-version"), ("build_version", "x-app-build")):
+        if not device.get(field) and request.headers.get(header):
+            device[field] = request.headers.get(header)[:50]
 
     token_user_id = current_user["id"] if current_user else None
     token_user_type = current_user.get("user_type", "regular") if current_user else None
@@ -117,6 +121,7 @@ async def ingest_activity_batch(
             "app_variant": device.get("app_variant"),
             "app_version": device.get("app_version"),
             "platform": device.get("platform"),
+            "app_build": device.get("build_version"),
             "ip": ip,
         })
 

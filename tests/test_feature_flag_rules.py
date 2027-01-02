@@ -120,3 +120,60 @@ def test_coerce_value():
     for t, v in [("int", True), ("int", 1.5), ("int", "5"), ("string", 5), ("float", "x"), ("json", "text"), ("other", 1)]:
         with pytest.raises(ValueError):
             coerce_value(t, v)
+
+
+# --- switch rules (2027-01-02): platform + users + version, all optional ---
+from app.utils.feature_flags import rule_matches
+
+DEMO = "demo-id"
+
+
+def _rules(*rules, **kw):
+    return {"key": "payments", "enabled": False, "rules": list(rules), **kw}
+
+
+def test_rule_android_demo_from_version():
+    f = _rules({"platforms": ["android"], "users": [DEMO], "min_app_version": "1.4.2"})
+    assert is_flag_on(f, DEMO, "1.4.2", "android")
+    assert is_flag_on(f, DEMO, "1.5.0", "android")
+    assert not is_flag_on(f, DEMO, "1.4.1", "android")      # too old
+    assert not is_flag_on(f, DEMO, "1.4.2", "ios")          # other platform
+    assert not is_flag_on(f, DEMO, "1.4.2", "web")
+    assert not is_flag_on(f, DEMO, "1.4.2", None)           # no platform header: safe side
+    assert not is_flag_on(f, DEMO, None, "android")         # unknown version fails a bound
+    assert not is_flag_on(f, "someone", "1.4.2", "android")
+    assert not is_flag_on(f, None, "1.4.2", "android")
+
+
+def test_rule_parts_are_optional():
+    assert is_flag_on(_rules({"platforms": ["web"]}), "anyone", None, "web")
+    assert not is_flag_on(_rules({"platforms": ["web"]}), "anyone", None, "android")
+    assert is_flag_on(_rules({"users": [DEMO]}), DEMO, None, None)           # users only = any platform, any version
+    assert is_flag_on(_rules({"max_app_version": "1.4.1"}), None, "1.4.0", "ios")
+    assert not is_flag_on(_rules({"max_app_version": "1.4.1"}), None, "1.4.2", "ios")
+
+
+def test_empty_rule_matches_nobody():
+    assert not rule_matches({}, DEMO, "1.0.0", "android")
+    assert not is_flag_on(_rules({}, {"platforms": []}), DEMO, "1.0.0", "android")
+
+
+def test_any_rule_is_enough_and_deny_still_wins():
+    f = _rules({"platforms": ["android"], "users": [DEMO]}, {"platforms": ["ios"], "users": [DEMO, "owner"]}, deny_users=["owner"])
+    assert is_flag_on(f, DEMO, "1.0", "android") and is_flag_on(f, DEMO, "1.0", "ios")
+    assert not is_flag_on(f, "owner", "1.0", "ios")         # deny list beats rules
+
+
+def test_old_allow_list_keeps_meaning_any_platform():
+    f = {"key": "payments", "enabled": False, "allow_users": [DEMO], "platforms": ["android"]}
+    assert is_flag_on(f, DEMO, None, "ios")
+
+
+def test_master_on_ignores_rules_for_others():
+    f = _rules({"platforms": ["android"], "users": [DEMO]}, enabled=True)
+    assert is_flag_on(f, "someone", "1.0", "ios")
+
+
+def test_bad_rule_entries_are_skipped():
+    f = {"key": "payments", "enabled": False, "rules": ["junk", None, {"users": [DEMO]}]}
+    assert is_flag_on(f, DEMO, None, None)

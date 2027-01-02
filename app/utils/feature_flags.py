@@ -2,18 +2,23 @@
 
 A flag document (collection `feature_flags`, one per key, in each app's own database):
   key, enabled, platforms [], min_app_version, max_app_version,
-  allow_users [], deny_users [], rollout_percent (0-100), updated_by, updated_at.
+  allow_users [], deny_users [], rollout_percent (0-100), rules [], updated_by, updated_at.
+`rules` (2027-01-02): a list of {platforms [android|ios|web], users [user ids], min_app_version, max_app_version}, every
+part optional. Inside one rule every filled part must hold; a blank part matches anything; a rule with no part at all
+is ignored. The flag is on for a request when any rule matches, even while the master switch (`enabled`) is off, e.g.
+{platforms: [android], users: [demo id], min_app_version: 1.4.2} = only the demo, only on Android, from 1.4.2.
+Unlike the old allow list (any platform, any version, kept as it was), a rule's platform and version parts are checked.
 Typed settings use the same collection: {key, type: int|float|string|json, value, overrides: [{value,
 users, platforms, min_app_version, max_app_version}]}; the first matching override wins.
 
 Old documents hold only {key, enabled}; every other field is optional, so they keep working.
-Order of the rules: deny list, allow list, master switch, platform, version range, rollout percent.
+Order of the rules: deny list, allow list, rules, master switch, platform, version range, rollout percent.
 """
 import hashlib
 import re
 from typing import Any, Dict, Optional, Tuple
 
-PLATFORMS = ("android", "ios")
+PLATFORMS = ("android", "ios", "web")
 
 
 def parse_version(value: Optional[str]) -> Optional[Tuple[int, ...]]:
@@ -65,6 +70,8 @@ def is_flag_on(flag: Dict[str, Any], user_id: Optional[str], version: Optional[s
         return False
     if uid and uid in (flag.get("allow_users") or []):
         return True
+    if any(rule_matches(r, uid, version, platform) for r in (flag.get("rules") or []) if isinstance(r, dict)):
+        return True
     if not flag.get("enabled"):
         return False
     platforms = [p.lower() for p in (flag.get("platforms") or [])]
@@ -78,6 +85,16 @@ def is_flag_on(flag: Dict[str, Any], user_id: Optional[str], version: Optional[s
             return False
         return rollout_bucket(str(flag.get("key", "")), uid) < max(int(percent), 0)
     return True
+
+
+RULE_PARTS = ("platforms", "users", "min_app_version", "max_app_version")
+
+
+def rule_matches(rule: Dict[str, Any], user_id: Optional[str], version: Optional[str], platform: Optional[str]) -> bool:
+    """A switch rule: every part it fills must hold. An empty rule matches nobody (the master switch is for everyone)."""
+    if not any(rule.get(k) for k in RULE_PARTS):
+        return False
+    return override_matches(rule, user_id, version, platform)
 
 
 VALUE_TYPES = ("int", "float", "string", "json")
