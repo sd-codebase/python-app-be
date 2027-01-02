@@ -32,6 +32,9 @@ def match(d, q):
         if isinstance(v, dict) and "$in" in v:
             if d.get(k) not in v["$in"]:
                 return False
+        elif isinstance(v, dict) and "$in" not in v:
+            if d.get(k) != v:
+                return False
         elif d.get(k) != v:
             return False
     return True
@@ -63,6 +66,7 @@ class Coll:
 class DB:
     def __init__(self, docs):
         self.feature_flags = Coll(docs)
+        self.users = Coll([{"id": "demo-id"}, {"id": "owner-id"}])
 
 
 class Panel:
@@ -148,3 +152,35 @@ def test_missing_database_permission_gives_a_clear_message(monkeypatch):
     with pytest.raises(HTTPException) as e:
         asyncio.run(S.set_switch("neet", "sms_otp", S.Change(enabled=False), None, SESSION))
     assert e.value.status_code == 503 and "permission" in e.value.detail and not audits
+
+
+def test_list_has_known_and_existing_switches_but_no_settings(monkeypatch):
+    setup(monkeypatch, [dict(d) for d in READY] + [{"key": "dpt_reattempt", "enabled": True}, {"key": "exam_year", "type": "int", "value": 2027}])
+    data = asyncio.run(S.list_switches())["data"]
+    keys = [s["key"] for s in data["switches"]]
+    assert {"sms_otp", "payments", "subscriptions", "subscriptions_ios", "dpt_reattempt"} <= set(keys)
+    assert "exam_year" not in keys and not any(k.startswith("server_") for k in keys)
+    assert data["apps"][0]["switches"]["payments"]["exists"] is False
+
+
+def test_rules_are_saved_checked_and_audited(monkeypatch):
+    db, audits = setup(monkeypatch, [dict(d) for d in READY])
+    body = S.Rules(rules=[S.Rule(platforms=["Android", " "], users=["demo-id", "demo-id"], min_app_version="1.4.2")])
+    r = asyncio.run(S.set_rules("neet", "payments", body, None, SESSION))
+    assert r["data"]["rules"] == [{"platforms": ["android"], "users": ["demo-id"], "min_app_version": "1.4.2", "max_app_version": None}]
+    flag = next(d for d in db.feature_flags.docs if d["key"] == "payments")
+    assert flag["enabled"] is False and flag["allow_users"] == []         # created off; master untouched
+    assert audits[-1][0][0] == "switch_rules_changed" and audits[-1][1]["key"] == "payments"
+    asyncio.run(S.set_rules("neet", "payments", S.Rules(rules=[]), None, SESSION))
+    assert flag["rules"] == []
+
+
+def test_bad_rules_are_refused(monkeypatch):
+    setup(monkeypatch, [dict(d) for d in READY])
+    for rule in (S.Rule(platforms=["windows"]), S.Rule(users=["ghost"]), S.Rule(min_app_version="1.x"),
+                 S.Rule(min_app_version="1.5", max_app_version="1.4"), S.Rule()):
+        with pytest.raises(HTTPException) as e:
+            asyncio.run(S.set_rules("neet", "payments", S.Rules(rules=[rule]), None, SESSION))
+        assert e.value.status_code == 400
+    with pytest.raises(HTTPException):
+        asyncio.run(S.set_rules("neet", "no_such_switch", S.Rules(rules=[]), None, SESSION))
