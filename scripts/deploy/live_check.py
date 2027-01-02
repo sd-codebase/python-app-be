@@ -37,7 +37,10 @@ def call(base, path, token=None, body=None, method=None):
         with urllib.request.urlopen(request, timeout=60) as r:
             return r.status, json.loads(r.read() or b"null")
     except urllib.error.HTTPError as e:
-        return e.code, None
+        try:
+            return e.code, json.loads(e.read() or b"null")
+        except Exception:
+            return e.code, None
     except Exception as e:  # connection refused, timeout
         return type(e).__name__, None
 
@@ -61,6 +64,11 @@ def pool_checks(base, env, token, expect):
         status, data = call(base, "/api/user-tests/generate", token, {"set_test_id": d["set_test_id"], "reference_id": d["reference_id"]})
         if status == 400:
             print(f"  note: demo user has too many unfinished tests, {kind} pool check skipped")
+            continue
+        if status == 403 and "pro_required" in json.dumps(data or {}):
+            # The demo is on this app's Pro test list (payments/subscriptions switches) without an active Pro: the app
+            # then shows the Pro plans, which is the intended answer, not a break.
+            print(f"  note: demo user needs Pro here (Pro switches on for the demo), {kind} pool check skipped")
             continue
         expect(f"{kind} test generate", status, lambda s: s == 202)
         if status != 202:
