@@ -16,3 +16,20 @@ def test_update_status():
     assert update_status("1.2.0", "1.4.0", "1.3.0") == {"update_available": True, "force_update": True}
     assert update_status("1.4.0", "1.4.0", "1.3.0") == {"update_available": False, "force_update": False}
     assert update_status("1.3.1", None, None) == {"update_available": False, "force_update": False}
+
+
+def test_gate_never_blocks_the_web_app():
+    import asyncio
+    from starlette.requests import Request
+    from app.routes import app_version as av
+
+    async def boom(*a, **k):
+        raise AssertionError("web must not be checked")
+    av.minimum_for, old = boom, av.minimum_for
+    try:
+        scope = {"type": "http", "method": "GET", "path": "/api/tests", "headers": [(b"x-app-version", b"0.0.1"), (b"x-app-platform", b"web")], "query_string": b""}
+        async def nxt(req):
+            return "passed"
+        assert asyncio.run(av.version_gate(Request(scope), nxt)) == "passed"
+    finally:
+        av.minimum_for = old
